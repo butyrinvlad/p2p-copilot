@@ -47,8 +47,10 @@ add_library(p2p_domain STATIC
   src/domain/currency.cpp
   src/domain/money.cpp
   src/domain/offer.cpp
+  src/domain/payment_method.cpp
   src/domain/percent.cpp
   src/domain/profit.cpp
+  src/domain/risk.cpp
   src/domain/user.cpp
   src/domain/volume.cpp)
 target_include_directories(p2p_domain PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")

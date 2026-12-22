@@ -14,6 +14,7 @@ add_executable(p2p_unit_tests
   unit/percent_test.cpp
   unit/profit_policy_test.cpp
   unit/redaction_test.cpp
+  unit/risk_policy_test.cpp
   unit/scan_router_test.cpp
   unit/scan_service_test.cpp
   unit/spread_router_test.cpp
