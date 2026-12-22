@@ -104,12 +104,12 @@ class Money {
   [[nodiscard]] constexpr Money operator-() const { return Money{-minor_}; }
 
   Money& operator+=(const Money& other) {
-    minor_ = checked(detail::add_wide(minor_, other.minor_));
+    *this = checked(detail::add_wide(minor_, other.minor_));
     return *this;
   }
 
   Money& operator-=(const Money& other) {
-    minor_ = checked(detail::sub_wide(minor_, other.minor_));
+    *this = checked(detail::sub_wide(minor_, other.minor_));
     return *this;
   }
 
