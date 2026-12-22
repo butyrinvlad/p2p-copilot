@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include "p2p/domain/money.hpp"
+#include "p2p/domain/payment_method.hpp"
 
 namespace p2p::domain {
 
@@ -38,6 +39,8 @@ struct P2POffer {
   int counterparty_rating{0};  // 0..100
   int completed_orders{0};
   int account_age_days{0};
+  // Вид способа оплаты из payment_methods.kind; unknown — консервативно (риск 20).
+  PaymentMethodKind payment_method_kind{PaymentMethodKind::unknown};
 };
 
 }  // namespace p2p::domain

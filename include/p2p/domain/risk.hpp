@@ -1,5 +1,8 @@
 #pragma once
 
+#include <optional>
+
+#include "p2p/domain/offer.hpp"
 #include "p2p/domain/payment_method.hpp"
 
 namespace p2p::domain {
@@ -38,6 +41,18 @@ struct RiskScore {
 class RiskPolicy {
  public:
   [[nodiscard]] static RiskScore calculate(const RiskInput& input) noexcept;
+};
+
+// --- Результат RiskService (3(b)-domain) ---
+
+enum class RiskStatus { ok, not_found, stale };
+
+struct RiskResult {
+  RiskStatus status{RiskStatus::not_found};
+  std::optional<P2POffer> offer;
+  // Расшифровка факторов — внутри RiskScore::factors.
+  std::optional<RiskScore> score;
+  bool blacklist_hit{false};
 };
 
 }  // namespace p2p::domain

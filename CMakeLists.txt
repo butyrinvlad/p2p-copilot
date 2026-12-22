@@ -69,8 +69,10 @@ endif()
 
 # ---------- app ----------
 add_library(p2p_app STATIC
+  src/app/blacklist_service.cpp
   src/app/callbacks.cpp
   src/app/disclaimer.cpp
+  src/app/risk_service.cpp
   src/app/scan_service.cpp
   src/app/texts.cpp
   src/app/update_router.cpp)

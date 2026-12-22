@@ -1,5 +1,6 @@
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -11,7 +12,9 @@
 #include <vector>
 
 #include "p2p/app/ports.hpp"
+#include "p2p/domain/blacklist.hpp"
 #include "p2p/domain/ports.hpp"
+#include "p2p/domain/ports/blacklist_repository.hpp"
 #include "p2p/domain/ports/offer_repository.hpp"
 
 namespace p2p::test {
@@ -33,6 +36,16 @@ class FakeUserRepository final : public domain::IUserRepository {
     const auto it = users.find(external_id);
     if (it == users.end()) return std::nullopt;
     return it->second;
+  }
+
+  void add_user(domain::ExternalUserId external_id, std::int64_t internal_id,
+                domain::UserRole role) {
+    domain::User user;
+    user.id = internal_id;
+    user.external_id = external_id;
+    user.role = role;
+    user.status = domain::UserStatus::active;
+    users[external_id] = std::move(user);
   }
 
   std::map<domain::ExternalUserId, domain::User> users;
@@ -116,6 +129,7 @@ class FakeOfferRepository final : public domain::IOfferRepository {
   }
 
   [[nodiscard]] std::optional<domain::P2POffer> find_by_id(std::int64_t id) override {
+    ++find_calls;
     for (const auto& snapshot : snapshots) {
       for (const auto& offer : snapshot.offers) {
         if (offer.id == id) return offer;
@@ -130,10 +144,105 @@ class FakeOfferRepository final : public domain::IOfferRepository {
     return last_snapshot_id;
   }
 
+  // Тестовый помощник: кладёт ставку в отдельный снимок и выставляет последний snapshot_id.
+  void seed_offer(const domain::P2POffer& offer) {
+    domain::ProviderSnapshot snapshot;
+    snapshot.provider_code = offer.platform_code;
+    snapshot.offers.push_back(offer);
+    snapshots.push_back(std::move(snapshot));
+    if (offer.snapshot_id > last_snapshot_id) last_snapshot_id = offer.snapshot_id;
+  }
+
   std::vector<domain::ProviderSnapshot> snapshots;
   std::int64_t last_id{0};
   std::int64_t last_snapshot_id{0};
   bool assign_ids{true};
+  int find_calls{0};
+};
+
+class FakeBlacklistRepository final : public domain::IBlacklistRepository {
+ public:
+  std::optional<std::int64_t> add(const domain::BlacklistEntry& entry) override {
+    for (const auto& existing : entries_) {
+      if (existing.type == entry.type && existing.value_hash == entry.value_hash &&
+          existing.added_by == entry.added_by) {
+        return std::nullopt;  // UNIQUE (type, value_hash, added_by)
+      }
+    }
+
+    domain::BlacklistEntry copy = entry;
+    copy.id = next_id_++;
+    copy.status = domain::BlacklistStatus::pending;
+    entries_.push_back(std::move(copy));
+    return entries_.back().id;
+  }
+
+  domain::RemoveOutcome remove(std::int64_t entry_id, std::int64_t user_id) override {
+    for (auto it = entries_.begin(); it != entries_.end(); ++it) {
+      if (it->id != entry_id) continue;
+      if (it->added_by != user_id) return domain::RemoveOutcome::not_owned;
+      entries_.erase(it);
+      return domain::RemoveOutcome::removed;
+    }
+    return domain::RemoveOutcome::not_found;
+  }
+
+  std::vector<domain::BlacklistEntry> list_by_user(std::int64_t user_id) override {
+    std::vector<domain::BlacklistEntry> result;
+    for (const auto& entry : entries_) {
+      if (entry.added_by == user_id) result.push_back(entry);
+    }
+    return result;
+  }
+
+  std::vector<domain::BlacklistEntry> list_pending() override {
+    std::vector<domain::BlacklistEntry> result;
+    for (const auto& entry : entries_) {
+      if (entry.status == domain::BlacklistStatus::pending) result.push_back(entry);
+    }
+    return result;
+  }
+
+  bool moderate(std::int64_t entry_id, std::int64_t moderator_id,
+                domain::BlacklistStatus new_status) override {
+    for (auto& entry : entries_) {
+      if (entry.id != entry_id) continue;
+      entry.status = new_status;
+      entry.moderated_by = moderator_id;
+      entry.moderated_at = std::chrono::system_clock::time_point{std::chrono::seconds{1}};
+      return true;
+    }
+    return false;
+  }
+
+  bool is_approved(const std::string& value_hash) override {
+    for (const auto& entry : entries_) {
+      if (entry.value_hash == value_hash &&
+          entry.status == domain::BlacklistStatus::approved) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Тестовый помощник: возвращает id записи.
+  std::int64_t seed(domain::BlacklistEntry entry) {
+    if (entry.id == 0) entry.id = next_id_++;
+    const auto id = entry.id;
+    entries_.push_back(std::move(entry));
+    return id;
+  }
+
+ private:
+  std::vector<domain::BlacklistEntry> entries_;
+  std::int64_t next_id_{1};
+};
+
+class FakeHasher final : public app::IHasher {
+ public:
+  std::string sha256(std::string_view input) override {
+    return "sha256:" + std::string(input);
+  }
 };
 
 }  // namespace p2p::test
