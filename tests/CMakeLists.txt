@@ -1,6 +1,7 @@
 include(GoogleTest)
 
 add_executable(p2p_unit_tests
+  integration/postgres_blacklist_test.cpp
   integration/postgres_offers_test.cpp
   integration/postgres_store_test.cpp
   support/db_cleanup.cpp

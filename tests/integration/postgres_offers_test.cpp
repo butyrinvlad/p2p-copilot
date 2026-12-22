@@ -96,7 +96,54 @@ TEST_F(PostgresOffersTest, SaveAndReadLatestSnapshotRoundTrip) {
     EXPECT_EQ(match->counterparty_rating, original.counterparty_rating);
     EXPECT_EQ(match->completed_orders, original.completed_orders);
     EXPECT_EQ(match->account_age_days, original.account_age_days);
+    EXPECT_EQ(match->payment_method_kind, original.payment_method_kind);
   }
+}
+
+// payment_method_kind не хранится в p2p_offers: он восстанавливается join'ом
+// с payment_methods (0004 засеял sber/tinkoff = bank, sbp = psp).
+TEST_F(PostgresOffersTest, PaymentMethodKindIsPopulatedViaJoin) {
+  MockProvider provider{MockProviderOptions{"mock", 42, 12}};
+  auto snapshot = provider.fetch(OfferQuery{});
+  PostgresOfferRepository repository{dsn_, 2};
+  repository.save_snapshot(snapshot);
+
+  const auto loaded = repository.latest("mock");
+  ASSERT_EQ(loaded.size(), snapshot.offers.size());
+
+  bool saw_bank = false;
+  bool saw_psp = false;
+  for (const auto& offer : loaded) {
+    EXPECT_NE(offer.payment_method_kind, p2p::domain::PaymentMethodKind::unknown)
+        << offer.payment_method;
+    if (offer.payment_method == "sber" || offer.payment_method == "tinkoff") {
+      EXPECT_EQ(offer.payment_method_kind, p2p::domain::PaymentMethodKind::bank);
+      saw_bank = true;
+    } else if (offer.payment_method == "sbp") {
+      EXPECT_EQ(offer.payment_method_kind, p2p::domain::PaymentMethodKind::psp);
+      saw_psp = true;
+    } else {
+      ADD_FAILURE() << "unexpected payment method: " << offer.payment_method;
+    }
+  }
+  EXPECT_TRUE(saw_bank);
+  EXPECT_TRUE(saw_psp);
+
+  // find_by_id использует тот же SELECT и тот же join.
+  const auto by_id = repository.find_by_id(loaded.front().id);
+  ASSERT_TRUE(by_id.has_value());
+  EXPECT_EQ(by_id->payment_method_kind, loaded.front().payment_method_kind);
+}
+
+// Код способа оплаты вне справочника не сохраняется: p2p_offers.payment_method_id NOT NULL.
+TEST_F(PostgresOffersTest, UnknownPaymentMethodCodeIsRejectedOnSave) {
+  MockProvider provider{MockProviderOptions{"mock", 42, 2}};
+  auto snapshot = provider.fetch(OfferQuery{});
+  ASSERT_FALSE(snapshot.offers.empty());
+  snapshot.offers.front().payment_method = "no_such_code";
+
+  PostgresOfferRepository repository{dsn_, 2};
+  EXPECT_THROW(repository.save_snapshot(snapshot), std::runtime_error);
 }
 
 TEST_F(PostgresOffersTest, LatestReturnsOnlyNewestSnapshot) {

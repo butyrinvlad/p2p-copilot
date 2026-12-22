@@ -88,7 +88,8 @@ TEST(MockProvider, AlternatesSidesAndFillsFields) {
     EXPECT_GE(offer.counterparty_rating, 60);
     EXPECT_LE(offer.counterparty_rating, 100);
     EXPECT_GE(offer.completed_orders, 0);
-    EXPECT_GE(offer.account_age_days, 30);
+    EXPECT_GE(offer.account_age_days, 0);
+    EXPECT_LE(offer.account_age_days, 1499);
   }
 }
 

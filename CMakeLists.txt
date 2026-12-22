@@ -99,6 +99,7 @@ add_library(p2p_storage STATIC
   src/adapters/storage/db_probe.cpp
   src/adapters/storage/migrator.cpp
   src/adapters/storage/pg_pool.cpp
+  src/adapters/storage/postgres_blacklist.cpp
   src/adapters/storage/postgres_offers.cpp
   src/adapters/storage/postgres_store.cpp)
 target_link_libraries(p2p_storage PUBLIC p2p_infra

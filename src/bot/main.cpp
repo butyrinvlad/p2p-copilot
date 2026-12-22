@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <exception>
 #include <memory>
+#include <string>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -11,9 +12,13 @@
 #include "p2p/adapters/http/health_server.hpp"
 #include "p2p/adapters/scanners/mock_provider.hpp"
 #include "p2p/adapters/storage/db_probe.hpp"
+#include "p2p/adapters/storage/postgres_blacklist.hpp"
 #include "p2p/adapters/storage/postgres_offers.hpp"
 #include "p2p/adapters/storage/postgres_store.hpp"
 #include "p2p/adapters/telegram/tg_bot.hpp"
+#include "p2p/app/blacklist_service.hpp"
+#include "p2p/app/disclaimer.hpp"
+#include "p2p/app/risk_service.hpp"
 #include "p2p/app/scan_service.hpp"
 #include "p2p/app/update_router.hpp"
 #include "p2p/infra/app_services.hpp"
@@ -56,13 +61,23 @@ int main() {
     adapters::storage::PostgresStore store{config.database_url.get(), config.db_pool_size};
     adapters::storage::PostgresOfferRepository offers{config.database_url.get(),
                                                       config.db_pool_size};
+    adapters::storage::PostgresBlacklistRepository blacklist_repo{config.database_url.get(),
+                                                                  config.db_pool_size};
     adapters::scanners::MockProvider provider{
         adapters::scanners::MockProviderOptions{"mock", config.mock_provider_seed}};
     infra::MemoryUpdateDedup dedup;
     infra::Sha256Hasher hasher;
     infra::SpdlogLogSink log_sink;
+
+    // Хэш того же дисклеймера и тем же hasher, что роутер пишет при согласии (/start):
+    // BlacklistService сверяет с ним consent для write-команд.
+    const std::string disclaimer_sha256 = hasher.sha256(app::current_disclaimer().text);
+    app::BlacklistService blacklist_service{blacklist_repo, store, store, hasher,
+                                            disclaimer_sha256};
+    app::RiskService risk_service{offers, blacklist_repo, hasher};
     app::ScanService scans{provider, offers, config.mock_provider_enabled, app::ScanSettings{}};
-    app::UpdateRouter router{store, store, dedup, hasher, log_sink, &scans};
+    app::UpdateRouter router{store, store, dedup, hasher, log_sink, &scans, &risk_service,
+                             &blacklist_service};
     infra::ThreadPool workers{config.worker_threads};
 
     std::vector<adapters::http::HealthProbe> probes;

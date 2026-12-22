@@ -43,12 +43,17 @@ domain::P2POffer to_offer(const pqxx::row& row) {
   offer.counterparty_rating = row["counterparty_rating"].as<int>();
   offer.completed_orders = row["completed_orders"].as<int>();
   offer.account_age_days = row["account_age_days"].as<int>();
+  // Вид способа оплаты берётся join'ом из payment_methods: в p2p_offers его нет.
+  // pm.kind NOT NULL, join внутренний; незнакомая строка kind даст консервативный unknown.
+  offer.payment_method_kind =
+      domain::payment_method_kind_from_string(row["payment_method_kind"].as<std::string>());
   return offer;
 }
 
 constexpr std::string_view kOfferColumns =
     "o.id, o.snapshot_id, o.external_offer_id, p.code AS platform_code, o.side, o.price, "
     "o.min_amount, o.max_amount, o.available_amount, pm.code AS payment_code, "
+    "pm.kind AS payment_method_kind, "
     "o.counterparty_rating, o.completed_orders, o.account_age_days ";
 
 }  // namespace

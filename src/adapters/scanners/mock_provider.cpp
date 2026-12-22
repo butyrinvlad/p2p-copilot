@@ -103,7 +103,8 @@ domain::ProviderSnapshot MockProvider::fetch(const domain::OfferQuery& query) {
     offer.payment_method_kind = kind_from_mock_code(offer.payment_method);
     offer.counterparty_rating = static_cast<int>(60 + next() % 41);  // 60..100
     offer.completed_orders = static_cast<int>(next() % 2000);
-    offer.account_age_days = static_cast<int>(30 + next() % 1500);
+    // 0..1499 (ADR-014 §2.6): молодые аккаунты должны встречаться и в демо-данных.
+    offer.account_age_days = static_cast<int>(next() % 1500);
 
     snapshot.offers.push_back(std::move(offer));
   }
