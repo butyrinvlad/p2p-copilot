@@ -244,7 +244,8 @@ TEST(SpreadRouter, ServiceMarksStaleSnapshot) {
   ASSERT_EQ(fresh.status, SpreadStatus::ok);
   EXPECT_TRUE(fresh.volume == first.candidates.front().volume);
 
-  service.scan(OfferQuery{}, ScanFilters{});
+  const auto second = service.scan(OfferQuery{}, ScanFilters{});
+  ASSERT_EQ(second.status, ScanStatus::ok);
 
   const auto stale = service.spread(buy_id, sell_id);
   EXPECT_EQ(stale.status, SpreadStatus::stale);

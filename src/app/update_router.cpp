@@ -146,7 +146,6 @@ UpdateRouter::UpdateRouter(domain::IUserRepository& users, domain::IConsentRepos
     : users_(users),
       consents_(consents),
       dedup_(dedup),
-      hasher_(hasher),
       log_(log),
       disclaimer_(disclaimer),
       consent_version_{std::string{disclaimer_.version}, hasher.sha256(disclaimer_.text)},

@@ -13,6 +13,7 @@ add_executable(p2p_unit_tests
   unit/mock_provider_test.cpp
   unit/money_test.cpp
   unit/percent_test.cpp
+  unit/portable_sha256_test.cpp
   unit/profit_policy_test.cpp
   unit/redaction_test.cpp
   unit/risk_policy_test.cpp

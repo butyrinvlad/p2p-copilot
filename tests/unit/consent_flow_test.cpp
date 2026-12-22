@@ -129,7 +129,8 @@ TEST(ConsentFlow, DuplicateUpdateIdIsProcessedOnce) {
 
   EXPECT_EQ(first.size(), 1u);
   EXPECT_TRUE(second.empty());
-  EXPECT_EQ(fixture.consents.has_calls, 0);
+  // Первый /start проверил согласие один раз; дубликат по update_id не обрабатывался.
+  EXPECT_EQ(fixture.consents.has_calls, 1);
 }
 
 // Текст обновили, номер версии не подняли, пользователь жмёт старую кнопку.
@@ -141,6 +142,7 @@ TEST(ConsentFlow, StaleButtonAfterTextChangeShowsNewDisclaimer) {
   const auto v1_sha = fixture.hasher.sha256(v1.text);
   fixture.consents.grant(42, std::nullopt, ConsentDocument::risk_disclaimer,
                          ConsentVersion{"1.0", v1_sha});
+  fixture.consents.grant_calls = 0;  // засев согласия — не вызов роутера
 
   auto router = fixture.router_with(v2);
   const auto replies = router.handle(callback(1, 42, "consent:accept:" + v1_sha.substr(0, 16)));

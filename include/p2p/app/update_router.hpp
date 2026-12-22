@@ -50,7 +50,6 @@ class UpdateRouter {
   domain::IUserRepository& users_;
   domain::IConsentRepository& consents_;
   IUpdateDedup& dedup_;
-  IHasher& hasher_;
   ILogSink& log_;
 
   DisclaimerDocument disclaimer_;
