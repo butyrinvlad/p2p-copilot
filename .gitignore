@@ -1,0 +1,20 @@
+build/
+cmake-build-*/
+compile_commands.json
+
+# секреты и локальная конфигурация
+.env
+.env.*
+!.env.example
+
+# IDE
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# артефакты
+*.o
+*.a
+*.so
+*.log

@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: build-and-test (${{ matrix.preset }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [dev, ci]
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: p2p
+          POSTGRES_PASSWORD: p2p_ci_password
+          POSTGRES_DB: p2p
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U p2p -d p2p"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+
+    env:
+      # Пароль только для одноразовой БД в CI, не совпадает ни с одним окружением.
+      P2P_TEST_DATABASE_URL: postgresql://p2p:p2p_ci_password@localhost:5432/p2p
+      # gtest_discover_tests запускает бинарь на этапе сборки: подстрахуемся.
+      LD_LIBRARY_PATH: ${{ github.workspace }}/build/${{ matrix.preset }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config ca-certificates \
+            libpqxx-dev libspdlog-dev libssl-dev zlib1g-dev \
+            libboost-system-dev libcurl4-openssl-dev libgtest-dev
+          # Пакет есть не во всех релизах: без него CMake скачает cpp-httplib.
+          sudo apt-get install -y --no-install-recommends libcpp-httplib-dev \
+            || echo "libcpp-httplib-dev недоступен, будет FetchContent"
+
+      - name: Check layer boundaries
+        run: bash scripts/check_boundaries.sh
+
+      - name: Configure (${{ matrix.preset }})
+        run: cmake --preset ${{ matrix.preset }}
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }} --parallel 2
+
+      - name: Test (with PostgreSQL)
+        run: ctest --test-dir build/${{ matrix.preset }} --output-on-failure
+
+  runtime-image:
+    name: runtime image hardening
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: |
+          docker build \
+            -f docker/Dockerfile \
+            --build-arg P2P_BUILD_COMMIT="${GITHUB_SHA::7}" \
+            -t p2p-copilot:ci .
+
+      - name: Check image contents
+        run: |
+          docker run --rm \
+            -v "${PWD}/scripts:/checks:ro" \
+            --entrypoint bash \
+            p2p-copilot:ci /checks/check_runtime_image.sh
+
+      - name: Validate compose file
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+          rm -f .env

@@ -1,0 +1,9 @@
+# Скрипты и миграции должны иметь LF, иначе bash в контейнере ругается на \r.
+*.sh            text eol=lf
+*.sql           text eol=lf
+Dockerfile      text eol=lf
+docker-compose.yml text eol=lf
+*.cpp           text eol=lf
+*.hpp           text eol=lf
+*.cmake         text eol=lf
+CMakeLists.txt  text eol=lf

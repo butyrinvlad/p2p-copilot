@@ -1,0 +1,11 @@
+build/
+.cache/
+.git/
+.gitignore
+.env
+.env.*
+!.env.example
+docs/
+tests/
+scripts/
+*.log
