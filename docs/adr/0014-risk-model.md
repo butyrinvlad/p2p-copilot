@@ -43,8 +43,11 @@
 Отдельная колонка `payment_methods.risk_level` в MVP **не вводится**: маппинга от `kind`
 достаточно и миграция не нужна.
 
-`P2POffer` получает поле `payment_method_kind`, которое заполняют `PostgresOfferRepository`
-(join `payment_methods` уже есть) и `MockProvider`. Домен не ходит в БД за справочником.
+`P2POffer` получает поле `payment_method_kind` типа `PaymentMethodKind` — доменный тип объявлен
+в `include/p2p/domain/payment_method.hpp`; маппинг `kind → risk` — часть `RiskPolicy`
+(`include/p2p/domain/risk.hpp`), второй маппинг в `app`-слое не заводится. Поле заполняют
+`PostgresOfferRepository` (join `payment_methods` уже есть) и `MockProvider`. Домен не ходит
+в БД за справочником.
 
 **2.5. Споры/отмены.**
 В схеме и mock отсутствуют. В MVP фактор = 0. Колонка `disputes_count` в `0007` не добавляется:
