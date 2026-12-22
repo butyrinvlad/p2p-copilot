@@ -35,6 +35,16 @@ std::int64_t pick(std::uint64_t random, std::int64_t base, std::int64_t span) {
   return base + static_cast<std::int64_t>(random % static_cast<std::uint64_t>(span + 1));
 }
 
+// Соответствие кодов mock-провайдера виду способа оплаты (ADR-014 §2.4).
+// Незнакомый код — unknown: риск-модель трактует его консервативно (20).
+domain::PaymentMethodKind kind_from_mock_code(std::string_view code) {
+  using domain::PaymentMethodKind;
+  if (code == "sber" || code == "tinkoff") return PaymentMethodKind::bank;
+  if (code == "sbp") return PaymentMethodKind::psp;
+  if (code == "cash") return PaymentMethodKind::cash;
+  return PaymentMethodKind::unknown;
+}
+
 }  // namespace
 
 MockProvider::MockProvider(MockProviderOptions options) : options_(std::move(options)) {}
@@ -90,6 +100,7 @@ domain::ProviderSnapshot MockProvider::fetch(const domain::OfferQuery& query) {
     };
 
     offer.payment_method = std::string{kPaymentMethods[index % kPaymentMethods.size()]};
+    offer.payment_method_kind = kind_from_mock_code(offer.payment_method);
     offer.counterparty_rating = static_cast<int>(60 + next() % 41);  // 60..100
     offer.completed_orders = static_cast<int>(next() % 2000);
     offer.account_age_days = static_cast<int>(30 + next() % 1500);

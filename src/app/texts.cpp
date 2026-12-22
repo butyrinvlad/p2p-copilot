@@ -117,6 +117,134 @@ std::string_view tr(TextKey key) noexcept {
 
     case TextKey::btn_all_payments:
       return "Все";
+
+    // /risk
+    case TextKey::risk_header:
+      return "Риск по ставке #{}:";
+
+    case TextKey::risk_not_found:
+      return "Ставка не найдена. Проверьте id (можно взять из /scan).";
+
+    case TextKey::risk_stale:
+      return "Ставка устарела — снимок уже обновлён. Запустите /scan заново.";
+
+    case TextKey::risk_unavailable:
+      return "Риск-модуль недоступен. Попробуйте позже.";
+
+    case TextKey::risk_score_line:
+      return "Риск: {}/100";
+
+    case TextKey::risk_factors_header:
+      return "Факторы:";
+
+    case TextKey::risk_factor_rating:
+      return "• рейтинг {} → +{}";
+
+    case TextKey::risk_factor_orders:
+      return "• завершённых ордеров {} → +{}";
+
+    case TextKey::risk_factor_age:
+      return "• возраст аккаунта {} дн → +{}";
+
+    case TextKey::risk_factor_kind:
+      return "• способ оплаты {} → +{}";
+
+    case TextKey::risk_blacklist_hit:
+      return "• способ оплаты в одобренном чёрном списке → +20";
+
+    case TextKey::risk_checklist:
+      return "Чек-лист безопасной сделки:\n"
+             "1. Сверьте рейтинг и число сделок контрагента в карточке ставки; низкий рейтинг или "
+             "мало сделок — повод отказаться.\n"
+             "2. Проверьте, что способ оплаты, банк и реквизиты совпадают с условиями ордера.\n"
+             "3. Не уходите в сторонние мессенджеры: переписка и подтверждения — только в чате "
+             "площадки.\n"
+             "4. Не переводите деньги на счёт третьего лица и не платите по ссылкам из чата.\n"
+             "5. Не подтверждайте получение или выпуск актива до фактического поступления "
+             "средств.\n"
+             "6. Не сообщайте коды из SMS/2FA и пароли — сотрудник площадки их не спрашивает.\n"
+             "7. При давлении и спешке («подтвердите сейчас же») остановите сделку и обратитесь "
+             "в поддержку площадки; сохраните номер ордера, скриншоты и реквизиты.";
+
+    case TextKey::risk_disclaimer:
+      return "Риск-скор — эвристика на основе открытых данных ставки, не юридическая "
+             "консультация и не гарантия безопасности сделки. Решение о сделке принимаете вы.";
+
+    // /spread
+    case TextKey::spread_risk_line:
+      return "Риск покупки: {}/100; Риск продажи: {}/100";
+
+    case TextKey::spread_risk_more:
+      return "Подробнее: /risk {} и /risk {}";
+
+    // /blacklist
+    case TextKey::bl_added:
+      return "Добавлено в чёрный список (id {}). Запись ждёт модерации.";
+
+    case TextKey::bl_add_consent_required:
+      return "Чтобы добавлять записи в чёрный список, нужно согласие с условиями. Нажмите /start "
+             "и подтвердите согласие.";
+
+    case TextKey::bl_add_invalid_code:
+      return "Некорректный код способа оплаты: допустимы [a-z0-9_] от 1 до 16 символов.";
+
+    case TextKey::bl_add_duplicate:
+      return "Такая запись у вас уже есть.";
+
+    case TextKey::bl_list_empty:
+      return "Ваш чёрный список пуст.";
+
+    case TextKey::bl_list_header:
+      return "Ваши записи в чёрном списке:";
+
+    case TextKey::bl_list_item:
+      return "#{} [{}] {} {}";
+
+    case TextKey::bl_removed:
+      return "Запись #{} удалена.";
+
+    case TextKey::bl_remove_forbidden:
+      return "Нельзя удалить чужую запись.";
+
+    case TextKey::bl_remove_not_found:
+      return "Запись не найдена.";
+
+    case TextKey::bl_remove_consent_required:
+      return "Для удаления нужно согласие с условиями. Нажмите /start.";
+
+    case TextKey::bl_usage:
+      return "Использование:\n"
+             "/blacklist add <код> [причина]\n"
+             "/blacklist list\n"
+             "/blacklist remove <id>";
+
+    // /admin blacklist
+    case TextKey::admin_bl_forbidden:
+      return "Команда доступна только админам и модераторам.";
+
+    case TextKey::admin_bl_pending_empty:
+      return "Очередь модерации пуста.";
+
+    case TextKey::admin_bl_pending_header:
+      return "Ожидают модерации:";
+
+    case TextKey::admin_bl_pending_item:
+      return "#{} {} (от {}, причина: {})";
+
+    case TextKey::admin_bl_approved:
+      return "Запись #{} одобрена.";
+
+    case TextKey::admin_bl_rejected:
+      return "Запись #{} отклонена.";
+
+    case TextKey::admin_bl_not_found:
+      return "Запись не найдена.";
+
+    case TextKey::admin_bl_usage:
+      return "Использование:\n"
+             "/admin blacklist pending\n"
+             "/admin blacklist approve <id>\n"
+             "/admin blacklist reject <id>";
   }
 
   return "Ошибка локализации.";

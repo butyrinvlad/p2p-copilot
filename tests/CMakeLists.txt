@@ -4,6 +4,8 @@ add_executable(p2p_unit_tests
   integration/postgres_offers_test.cpp
   integration/postgres_store_test.cpp
   support/db_cleanup.cpp
+  unit/admin_blacklist_router_test.cpp
+  unit/blacklist_router_test.cpp
   unit/blacklist_service_test.cpp
   unit/callbacks_test.cpp
   unit/config_test.cpp
@@ -17,6 +19,7 @@ add_executable(p2p_unit_tests
   unit/profit_policy_test.cpp
   unit/redaction_test.cpp
   unit/risk_policy_test.cpp
+  unit/risk_router_test.cpp
   unit/risk_service_test.cpp
   unit/scan_router_test.cpp
   unit/scan_service_test.cpp

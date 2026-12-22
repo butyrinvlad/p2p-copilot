@@ -6,6 +6,7 @@
 
 #include "p2p/adapters/scanners/mock_provider.hpp"
 #include "p2p/app/callbacks.hpp"
+#include "p2p/app/risk_service.hpp"
 #include "p2p/app/scan_service.hpp"
 #include "p2p/app/texts.hpp"
 #include "p2p/app/update_router.hpp"
@@ -228,6 +229,62 @@ TEST(SpreadRouter, NonIntersectingLimitsGiveNoVolume) {
 
   ASSERT_EQ(replies.size(), 1u);
   EXPECT_EQ(replies[0].text, std::string{tr(TextKey::spread_no_volume)});
+}
+
+TEST(SpreadRouter, ShowsRiskForBothLegsWhenRiskServiceWired) {
+  SpreadFixture fixture;
+  auto service = make_service(fixture);
+
+  const auto scan = service.scan(OfferQuery{}, ScanFilters{});
+  ASSERT_EQ(scan.status, ScanStatus::ok);
+  ASSERT_FALSE(scan.candidates.empty());
+  const auto& candidate = scan.candidates.front();
+
+  // Общий FakeOfferRepository: /spread и риск смотрят на одни и те же ставки.
+  p2p::test::FakeBlacklistRepository blacklist;
+  p2p::test::FakeHasher risk_hasher;
+  p2p::app::RiskService risk_service{fixture.offers, blacklist, risk_hasher};
+
+  UpdateRouter router{fixture.users, fixture.consents, fixture.dedup, fixture.hasher, fixture.log,
+                      &service, &risk_service};
+
+  const auto replies = router.handle(spread_update(1, 42, candidate.buy.id, candidate.sell.id));
+  ASSERT_EQ(replies.size(), 1u);
+  const auto& text = replies[0].text;
+
+  const auto buy_risk = risk_service.evaluate_for_offer(candidate.buy);
+  const auto sell_risk = risk_service.evaluate_for_offer(candidate.sell);
+  ASSERT_EQ(buy_risk.status, p2p::domain::RiskStatus::ok);
+  ASSERT_EQ(sell_risk.status, p2p::domain::RiskStatus::ok);
+  ASSERT_TRUE(buy_risk.score.has_value());
+  ASSERT_TRUE(sell_risk.score.has_value());
+
+  const std::string expected_line = "Риск покупки: " +
+                                    std::to_string(buy_risk.score->value) +
+                                    "/100; Риск продажи: " +
+                                    std::to_string(sell_risk.score->value) + "/100";
+  EXPECT_NE(text.find(expected_line), std::string::npos) << text;
+
+  const std::string expected_more = "Подробнее: /risk " + std::to_string(candidate.buy.id) +
+                                    " и /risk " + std::to_string(candidate.sell.id);
+  EXPECT_NE(text.find(expected_more), std::string::npos) << text;
+}
+
+TEST(SpreadRouter, NoRiskLineWhenRiskServiceIsNotWired) {
+  SpreadFixture fixture;
+  auto service = make_service(fixture);
+
+  const auto scan = service.scan(OfferQuery{}, ScanFilters{});
+  ASSERT_EQ(scan.status, ScanStatus::ok);
+  const auto& candidate = scan.candidates.front();
+
+  UpdateRouter router{fixture.users, fixture.consents, fixture.dedup, fixture.hasher, fixture.log,
+                      &service};
+
+  const auto replies = router.handle(spread_update(1, 42, candidate.buy.id, candidate.sell.id));
+  ASSERT_EQ(replies.size(), 1u);
+  EXPECT_EQ(replies[0].text.find("Риск покупки"), std::string::npos) << replies[0].text;
+  EXPECT_EQ(replies[0].text.find("Подробнее: /risk"), std::string::npos) << replies[0].text;
 }
 
 TEST(SpreadRouter, ServiceMarksStaleSnapshot) {

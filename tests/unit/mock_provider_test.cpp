@@ -13,6 +13,7 @@ namespace {
 using p2p::adapters::scanners::MockProvider;
 using p2p::adapters::scanners::MockProviderOptions;
 using p2p::domain::OfferQuery;
+using p2p::domain::PaymentMethodKind;
 
 OfferQuery default_query() { return OfferQuery{}; }
 
@@ -146,4 +147,37 @@ TEST(MockProvider, ZeroOffersIsValid) {
 
   EXPECT_TRUE(snapshot.offers.empty());
   EXPECT_EQ(snapshot.provider_code, "mock");
+}
+
+TEST(MockProvider, AllOffersHavePaymentMethodKind) {
+  MockProvider provider{MockProviderOptions{"mock", 42, 12}};
+  const auto snapshot = provider.fetch(default_query());
+
+  ASSERT_FALSE(snapshot.offers.empty());
+  for (const auto& offer : snapshot.offers) {
+    EXPECT_NE(offer.payment_method_kind, PaymentMethodKind::unknown)
+        << "code=" << offer.payment_method;
+  }
+}
+
+TEST(MockProvider, PaymentMethodKindMapping) {
+  MockProvider provider{MockProviderOptions{"mock", 42, 12}};
+  const auto snapshot = provider.fetch(default_query());
+
+  bool saw_bank = false;
+  bool saw_psp = false;
+  for (const auto& offer : snapshot.offers) {
+    if (offer.payment_method == "sber" || offer.payment_method == "tinkoff") {
+      EXPECT_EQ(offer.payment_method_kind, PaymentMethodKind::bank) << offer.payment_method;
+      saw_bank = true;
+    } else if (offer.payment_method == "sbp") {
+      EXPECT_EQ(offer.payment_method_kind, PaymentMethodKind::psp) << offer.payment_method;
+      saw_psp = true;
+    } else {
+      ADD_FAILURE() << "unexpected mock payment code: " << offer.payment_method;
+    }
+  }
+  // Снимок из 12 ставок обязан покрыть оба вида, иначе тест ничего не проверил.
+  EXPECT_TRUE(saw_bank);
+  EXPECT_TRUE(saw_psp);
 }

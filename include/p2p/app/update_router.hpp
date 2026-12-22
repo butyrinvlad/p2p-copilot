@@ -13,6 +13,8 @@
 namespace p2p::app {
 
 class ScanService;
+class RiskService;
+class BlacklistService;
 struct ScanFilters;
 
 // Единственное место, где принимаются решения по входящему апдейту.
@@ -20,12 +22,15 @@ struct ScanFilters;
 class UpdateRouter {
  public:
   UpdateRouter(domain::IUserRepository& users, domain::IConsentRepository& consents,
-               IUpdateDedup& dedup, IHasher& hasher, ILogSink& log, ScanService* scans = nullptr);
+               IUpdateDedup& dedup, IHasher& hasher, ILogSink& log, ScanService* scans = nullptr,
+               RiskService* risk_service = nullptr,
+               BlacklistService* blacklist_service = nullptr);
 
   // Для тестов: подменяем документ, чтобы проверить сценарий «текст изменили».
   UpdateRouter(domain::IUserRepository& users, domain::IConsentRepository& consents,
                IUpdateDedup& dedup, IHasher& hasher, ILogSink& log, DisclaimerDocument disclaimer,
-               ScanService* scans = nullptr);
+               ScanService* scans = nullptr, RiskService* risk_service = nullptr,
+               BlacklistService* blacklist_service = nullptr);
 
   [[nodiscard]] std::vector<OutgoingMessage> handle(const IncomingUpdate& update);
 
@@ -36,6 +41,9 @@ class UpdateRouter {
   [[nodiscard]] std::vector<OutgoingMessage> handle_scan(const IncomingUpdate& update);
   [[nodiscard]] std::vector<OutgoingMessage> handle_scan_callback(const IncomingUpdate& update);
   [[nodiscard]] std::vector<OutgoingMessage> handle_spread(const IncomingUpdate& update);
+  [[nodiscard]] std::vector<OutgoingMessage> handle_risk(const IncomingUpdate& update);
+  [[nodiscard]] std::vector<OutgoingMessage> handle_blacklist(const IncomingUpdate& update);
+  [[nodiscard]] std::vector<OutgoingMessage> handle_admin(const IncomingUpdate& update);
 
   // Общий путь для /scan и callback-фильтров scan:*: запрос снимка и отрисовка.
   [[nodiscard]] std::vector<OutgoingMessage> scan_reply(std::int64_t chat_id,
@@ -56,6 +64,8 @@ class UpdateRouter {
   domain::ConsentVersion consent_version_;
 
   ScanService* scans_{nullptr};
+  RiskService* risk_service_{nullptr};
+  BlacklistService* blacklist_service_{nullptr};
 };
 
 }  // namespace p2p::app

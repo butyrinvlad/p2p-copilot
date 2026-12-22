@@ -1,14 +1,19 @@
 #include "p2p/app/update_router.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <exception>
+#include <initializer_list>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 
+#include "p2p/app/blacklist_service.hpp"
 #include "p2p/app/callbacks.hpp"
+#include "p2p/app/risk_service.hpp"
 #include "p2p/app/scan_service.hpp"
 #include "p2p/app/texts.hpp"
 
@@ -29,9 +34,107 @@ OutgoingMessage make_message(std::int64_t chat_id, std::string_view text) {
   return message;
 }
 
+// Подстановка аргументов в шаблон из texts.cpp: каждый "{}" заменяется следующим
+// аргументом по порядку (ADR-008).
+std::string format_text(std::string_view pattern, std::initializer_list<std::string> args) {
+  std::string result;
+  result.reserve(pattern.size() + 32);
+
+  auto arg = args.begin();
+  std::size_t pos = 0;
+  while (pos < pattern.size()) {
+    const auto placeholder = pattern.find("{}", pos);
+    if (placeholder == std::string_view::npos || arg == args.end()) {
+      result.append(pattern.substr(pos));
+      break;
+    }
+    result.append(pattern.substr(pos, placeholder - pos));
+    result.append(*arg);
+    ++arg;
+    pos = placeholder + 2;
+  }
+  return result;
+}
+
+std::string format_text(TextKey key, std::initializer_list<std::string> args) {
+  return format_text(tr(key), args);
+}
+
+// Telegram отправляет сообщения с parseMode=HTML: пользовательский текст
+// (например, причина в чёрном списке) экранируется, чтобы не сломать разметку.
+std::string escape_html(std::string_view input) {
+  std::string output;
+  output.reserve(input.size());
+  for (const char c : input) {
+    switch (c) {
+      case '&':
+        output.append("&amp;");
+        break;
+      case '<':
+        output.append("&lt;");
+        break;
+      case '>':
+        output.append("&gt;");
+        break;
+      case '"':
+        output.append("&quot;");
+        break;
+      default:
+        output.push_back(c);
+        break;
+    }
+  }
+  return output;
+}
+
+std::string_view bl_status_str(domain::BlacklistStatus status) {
+  switch (status) {
+    case domain::BlacklistStatus::pending:
+      return "pending";
+    case domain::BlacklistStatus::approved:
+      return "approved";
+    case domain::BlacklistStatus::rejected:
+      return "rejected";
+  }
+  return "?";
+}
+
+// Строгое целое: мусор, пробелы и переполнение дают nullopt.
+std::optional<std::int64_t> parse_i64(std::string_view text) {
+  if (text.empty()) return std::nullopt;
+  std::int64_t value{0};
+  const char* begin = text.data();
+  const char* end = begin + text.size();
+  const auto [ptr, error] = std::from_chars(begin, end, value);
+  if (error != std::errc{} || ptr != end) return std::nullopt;
+  return value;
+}
+
+std::string reason_or_dash(const std::optional<std::string>& reason) {
+  return reason ? escape_html(*reason) : std::string{"—"};
+}
+
 // Числовые строки собираются здесь; фиксированные фразы — в texts (ADR-008).
-OutgoingMessage make_spread_message(std::int64_t chat_id, const SpreadResult& result) {
+OutgoingMessage make_spread_message(std::int64_t chat_id, const SpreadResult& result,
+                                    RiskService* risk_service) {
   const auto& profit = result.profit;
+
+  // Риск по каждой ноге отдельно (ADR-014): показываем строку, только если
+  // обе оценки актуальны (ok). Иначе — молчим, а не показываем устаревшее число.
+  std::string risk_line;
+  std::string risk_more;
+  if (risk_service != nullptr) {
+    const auto buy_risk = risk_service->evaluate_for_offer(result.buy);
+    const auto sell_risk = risk_service->evaluate_for_offer(result.sell);
+    if (buy_risk.status == domain::RiskStatus::ok &&
+        sell_risk.status == domain::RiskStatus::ok && buy_risk.score && sell_risk.score) {
+      risk_line = format_text(TextKey::spread_risk_line,
+                              {std::to_string(buy_risk.score->value),
+                               std::to_string(sell_risk.score->value)});
+      risk_more = format_text(TextKey::spread_risk_more,
+                              {std::to_string(result.buy.id), std::to_string(result.sell.id)});
+    }
+  }
 
   std::ostringstream text;
   text << "Связка из текущего снимка\n\n"
@@ -56,8 +159,13 @@ OutgoingMessage make_spread_message(std::int64_t chat_id, const SpreadResult& re
        << "Контрагенты: покупка — рейтинг " << result.buy.counterparty_rating << "/100, "
        << result.buy.completed_orders << " сделок; продажа — рейтинг "
        << result.sell.counterparty_rating << "/100, " << result.sell.completed_orders
-       << " сделок.\n\n"
-       << tr(TextKey::scan_disclaimer);
+       << " сделок.\n\n";
+
+  if (!risk_line.empty()) {
+    text << risk_line << '\n' << risk_more << "\n\n";
+  }
+
+  text << tr(TextKey::scan_disclaimer);
 
   return make_message(chat_id, text.str());
 }
@@ -137,19 +245,24 @@ void append_scan_keyboard(OutgoingMessage& message, const ScanResult& result,
 }  // namespace
 
 UpdateRouter::UpdateRouter(domain::IUserRepository& users, domain::IConsentRepository& consents,
-                           IUpdateDedup& dedup, IHasher& hasher, ILogSink& log, ScanService* scans)
-    : UpdateRouter(users, consents, dedup, hasher, log, current_disclaimer(), scans) {}
+                           IUpdateDedup& dedup, IHasher& hasher, ILogSink& log, ScanService* scans,
+                           RiskService* risk_service, BlacklistService* blacklist_service)
+    : UpdateRouter(users, consents, dedup, hasher, log, current_disclaimer(), scans,
+                   risk_service, blacklist_service) {}
 
 UpdateRouter::UpdateRouter(domain::IUserRepository& users, domain::IConsentRepository& consents,
                            IUpdateDedup& dedup, IHasher& hasher, ILogSink& log,
-                           DisclaimerDocument disclaimer, ScanService* scans)
+                           DisclaimerDocument disclaimer, ScanService* scans,
+                           RiskService* risk_service, BlacklistService* blacklist_service)
     : users_(users),
       consents_(consents),
       dedup_(dedup),
       log_(log),
       disclaimer_(disclaimer),
       consent_version_{std::string{disclaimer_.version}, hasher.sha256(disclaimer_.text)},
-      scans_(scans) {
+      scans_(scans),
+      risk_service_(risk_service),
+      blacklist_service_(blacklist_service) {
   if (consent_version_.sha256.size() < kConsentTokenLength) {
     throw std::logic_error("consent hash is too short for a callback token");
   }
@@ -174,6 +287,9 @@ std::vector<OutgoingMessage> UpdateRouter::handle(const IncomingUpdate& update) 
 std::vector<OutgoingMessage> UpdateRouter::handle_command(const IncomingUpdate& update) {
   if (update.command == "/start") return handle_start(update);
   if (update.command == "/scan") return handle_scan(update);
+  if (update.command == "/risk") return handle_risk(update);
+  if (update.command == "/blacklist") return handle_blacklist(update);
+  if (update.command == "/admin") return handle_admin(update);
   if (update.command == "/help") {
     return {make_message(update.chat_id, tr(TextKey::help))};
   }
@@ -298,7 +414,253 @@ std::vector<OutgoingMessage> UpdateRouter::handle_spread(const IncomingUpdate& u
       break;
   }
 
-  return {make_spread_message(update.chat_id, result)};
+  return {make_spread_message(update.chat_id, result, risk_service_)};
+}
+
+std::vector<OutgoingMessage> UpdateRouter::handle_risk(const IncomingUpdate& update) {
+  const std::int64_t chat_id = update.chat_id;
+
+  // /risk <offer_id>: без аргумента или с мусором — тот же ответ, что и для несуществующего id.
+  if (update.args.empty()) {
+    return {make_message(chat_id, tr(TextKey::risk_not_found))};
+  }
+
+  const auto offer_id = parse_i64(update.args.front());
+  if (!offer_id) {
+    return {make_message(chat_id, tr(TextKey::risk_not_found))};
+  }
+
+  if (risk_service_ == nullptr) {
+    return {make_message(chat_id, tr(TextKey::risk_unavailable))};
+  }
+
+  const auto result = risk_service_->evaluate(*offer_id);
+
+  switch (result.status) {
+    case domain::RiskStatus::not_found:
+      return {make_message(chat_id, tr(TextKey::risk_not_found))};
+    case domain::RiskStatus::stale:
+      return {make_message(chat_id, tr(TextKey::risk_stale))};
+    case domain::RiskStatus::ok:
+      break;
+  }
+
+  // status == ok: RiskService всегда кладёт сюда offer и score.
+  if (!result.offer || !result.score) {
+    return {make_message(chat_id, tr(TextKey::risk_unavailable))};
+  }
+
+  const auto& offer = *result.offer;
+  const auto& score = *result.score;
+  const auto& factors = score.factors;
+
+  std::ostringstream text;
+  text << format_text(TextKey::risk_header, {std::to_string(*offer_id)}) << '\n'
+       << format_text(TextKey::risk_score_line, {std::to_string(score.value)}) << "\n\n"
+       << tr(TextKey::risk_factors_header) << '\n'
+       << format_text(TextKey::risk_factor_rating,
+                      {std::to_string(offer.counterparty_rating), std::to_string(factors.rating)})
+       << '\n'
+       << format_text(TextKey::risk_factor_orders,
+                      {std::to_string(offer.completed_orders), std::to_string(factors.orders)})
+       << '\n'
+       << format_text(TextKey::risk_factor_age,
+                      {std::to_string(offer.account_age_days), std::to_string(factors.age)})
+       << '\n'
+       << format_text(TextKey::risk_factor_kind,
+                      {std::string{domain::to_string(offer.payment_method_kind)},
+                       std::to_string(factors.payment)});
+
+  if (result.blacklist_hit) {
+    // Флаг уже учтён в factors.payment (max(kind, 20)); строка поясняет, откуда +20.
+    text << '\n' << tr(TextKey::risk_blacklist_hit);
+  }
+
+  text << "\n\n" << tr(TextKey::risk_checklist) << "\n\n" << tr(TextKey::risk_disclaimer);
+
+  return {make_message(chat_id, text.str())};
+}
+
+std::vector<OutgoingMessage> UpdateRouter::handle_blacklist(const IncomingUpdate& update) {
+  const std::int64_t chat_id = update.chat_id;
+
+  if (update.args.empty()) {
+    return {make_message(chat_id, tr(TextKey::bl_usage))};
+  }
+
+  if (blacklist_service_ == nullptr) {
+    return {make_message(chat_id, tr(TextKey::service_unavailable))};
+  }
+
+  const auto& sub = update.args.front();
+
+  if (sub == "add") {
+    if (update.args.size() < 2) {
+      return {make_message(chat_id, tr(TextKey::bl_usage))};
+    }
+
+    // Причина — всё, что после кода, склеенное пробелами (аргументы уже разбиты).
+    std::optional<std::string> reason;
+    if (update.args.size() > 2) {
+      std::string joined;
+      for (std::size_t i = 2; i < update.args.size(); ++i) {
+        if (i > 2) joined.push_back(' ');
+        joined += update.args[i];
+      }
+      if (!joined.empty()) reason = std::move(joined);
+    }
+
+    const auto result = blacklist_service_->add(update.user_id, update.args[1], std::move(reason));
+    switch (result.status) {
+      case BlacklistResultStatus::ok:
+        return {make_message(chat_id,
+                             format_text(TextKey::bl_added,
+                                         {std::to_string(result.entry_id.value_or(0))}))};
+      case BlacklistResultStatus::consent_required:
+        return {make_message(chat_id, tr(TextKey::bl_add_consent_required))};
+      case BlacklistResultStatus::invalid:
+        return {make_message(chat_id, tr(TextKey::bl_add_invalid_code))};
+      case BlacklistResultStatus::already_exists:
+        return {make_message(chat_id, tr(TextKey::bl_add_duplicate))};
+      case BlacklistResultStatus::not_found:
+      case BlacklistResultStatus::forbidden:
+        break;
+    }
+    return {make_message(chat_id, tr(TextKey::service_unavailable))};
+  }
+
+  if (sub == "list") {
+    const auto result = blacklist_service_->list(update.user_id);
+
+    if (result.status == BlacklistResultStatus::forbidden) {
+      // Пользователя ещё нет в БД: он не давал согласия и ничего не добавлял.
+      return {make_message(chat_id, tr(TextKey::bl_list_empty))};
+    }
+    if (result.status != BlacklistResultStatus::ok) {
+      return {make_message(chat_id, tr(TextKey::service_unavailable))};
+    }
+    if (result.entries.empty()) {
+      return {make_message(chat_id, tr(TextKey::bl_list_empty))};
+    }
+
+    std::ostringstream text;
+    text << tr(TextKey::bl_list_header);
+    for (const auto& entry : result.entries) {
+      // В БД хранится хэш, а не код: показываем хэш, чтобы пользователь узнал запись.
+      text << '\n'
+           << format_text(TextKey::bl_list_item,
+                          {std::to_string(entry.id), std::string{bl_status_str(entry.status)},
+                           entry.value_hash, reason_or_dash(entry.reason)});
+    }
+    return {make_message(chat_id, text.str())};
+  }
+
+  if (sub == "remove") {
+    if (update.args.size() < 2) {
+      return {make_message(chat_id, tr(TextKey::bl_usage))};
+    }
+
+    const auto entry_id = parse_i64(update.args[1]);
+    if (!entry_id) {
+      return {make_message(chat_id, tr(TextKey::bl_usage))};
+    }
+
+    const auto result = blacklist_service_->remove(update.user_id, *entry_id);
+    switch (result.status) {
+      case BlacklistResultStatus::ok:
+        return {make_message(chat_id, format_text(TextKey::bl_removed,
+                                                  {std::to_string(*entry_id)}))};
+      case BlacklistResultStatus::forbidden:
+        return {make_message(chat_id, tr(TextKey::bl_remove_forbidden))};
+      case BlacklistResultStatus::not_found:
+        return {make_message(chat_id, tr(TextKey::bl_remove_not_found))};
+      case BlacklistResultStatus::consent_required:
+        return {make_message(chat_id, tr(TextKey::bl_remove_consent_required))};
+      case BlacklistResultStatus::invalid:
+      case BlacklistResultStatus::already_exists:
+        break;
+    }
+    return {make_message(chat_id, tr(TextKey::service_unavailable))};
+  }
+
+  return {make_message(chat_id, tr(TextKey::bl_usage))};
+}
+
+std::vector<OutgoingMessage> UpdateRouter::handle_admin(const IncomingUpdate& update) {
+  const std::int64_t chat_id = update.chat_id;
+
+  if (blacklist_service_ == nullptr) {
+    return {make_message(chat_id, tr(TextKey::service_unavailable))};
+  }
+
+  // Синтаксис проверяем до обращения к сервису; права на содержательные
+  // команды (pending/approve/reject) проверяет BlacklistService.
+  if (update.args.empty() || update.args.front() != "blacklist") {
+    return {make_message(chat_id, tr(TextKey::admin_bl_usage))};
+  }
+
+  if (update.args.size() < 2) {
+    return {make_message(chat_id, tr(TextKey::admin_bl_usage))};
+  }
+
+  const auto& action = update.args[1];
+
+  if (action == "pending") {
+    const auto result = blacklist_service_->list_pending(update.user_id);
+    if (result.status == BlacklistResultStatus::forbidden) {
+      return {make_message(chat_id, tr(TextKey::admin_bl_forbidden))};
+    }
+    if (result.status != BlacklistResultStatus::ok) {
+      return {make_message(chat_id, tr(TextKey::service_unavailable))};
+    }
+    if (result.entries.empty()) {
+      return {make_message(chat_id, tr(TextKey::admin_bl_pending_empty))};
+    }
+
+    std::ostringstream text;
+    text << tr(TextKey::admin_bl_pending_header);
+    for (const auto& entry : result.entries) {
+      text << '\n'
+           << format_text(TextKey::admin_bl_pending_item,
+                          {std::to_string(entry.id), entry.value_hash,
+                           std::to_string(entry.added_by), reason_or_dash(entry.reason)});
+    }
+    return {make_message(chat_id, text.str())};
+  }
+
+  if (action == "approve" || action == "reject") {
+    if (update.args.size() < 3) {
+      return {make_message(chat_id, tr(TextKey::admin_bl_usage))};
+    }
+
+    const auto entry_id = parse_i64(update.args[2]);
+    if (!entry_id) {
+      return {make_message(chat_id, tr(TextKey::admin_bl_usage))};
+    }
+
+    const bool approve = action == "approve";
+    const auto result = approve ? blacklist_service_->approve(update.user_id, *entry_id)
+                               : blacklist_service_->reject(update.user_id, *entry_id);
+
+    switch (result.status) {
+      case BlacklistResultStatus::ok:
+        return {make_message(
+            chat_id,
+            format_text(approve ? TextKey::admin_bl_approved : TextKey::admin_bl_rejected,
+                        {std::to_string(*entry_id)}))};
+      case BlacklistResultStatus::forbidden:
+        return {make_message(chat_id, tr(TextKey::admin_bl_forbidden))};
+      case BlacklistResultStatus::not_found:
+        return {make_message(chat_id, tr(TextKey::admin_bl_not_found))};
+      case BlacklistResultStatus::consent_required:
+      case BlacklistResultStatus::invalid:
+      case BlacklistResultStatus::already_exists:
+        break;
+    }
+    return {make_message(chat_id, tr(TextKey::service_unavailable))};
+  }
+
+  return {make_message(chat_id, tr(TextKey::admin_bl_usage))};
 }
 
 std::vector<OutgoingMessage> UpdateRouter::handle_callback(const IncomingUpdate& update) {

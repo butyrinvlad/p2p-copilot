@@ -34,6 +34,49 @@ enum class TextKey {
   scan_filter_no_data,
   btn_details,
   btn_all_payments,
+
+  // /risk
+  risk_header,
+  risk_not_found,
+  risk_stale,
+  risk_unavailable,
+  risk_score_line,
+  risk_factors_header,
+  risk_factor_rating,
+  risk_factor_orders,
+  risk_factor_age,
+  risk_factor_kind,
+  risk_blacklist_hit,
+  risk_checklist,
+  risk_disclaimer,
+
+  // /spread
+  spread_risk_line,
+  spread_risk_more,
+
+  // /blacklist
+  bl_added,
+  bl_add_consent_required,
+  bl_add_invalid_code,
+  bl_add_duplicate,
+  bl_list_empty,
+  bl_list_header,
+  bl_list_item,
+  bl_removed,
+  bl_remove_forbidden,
+  bl_remove_not_found,
+  bl_remove_consent_required,
+  bl_usage,
+
+  // /admin blacklist
+  admin_bl_forbidden,
+  admin_bl_pending_empty,
+  admin_bl_pending_header,
+  admin_bl_pending_item,
+  admin_bl_approved,
+  admin_bl_rejected,
+  admin_bl_not_found,
+  admin_bl_usage,
 };
 
 [[nodiscard]] std::string_view tr(TextKey key) noexcept;
