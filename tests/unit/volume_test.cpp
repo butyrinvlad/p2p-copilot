@@ -49,8 +49,14 @@ TEST(Volume, BelowMinLimitGivesZero) {
 }
 
 TEST(Volume, AboveMaxLimitIsClampedToMax) {
-  // max buy = 900000 / 90 = 10000 USDT, max sell = 920000 / 92 = 10000 USDT
-  const auto volume = feasible_volume(buy_offer(), sell_offer(), Usdt::from_units(50000));
+  // max buy = 900000 / 90 = 10000 USDT, max sell = 920000 / 92 = 10000 USDT.
+  // Доступный объём поднят выше 10000, чтобы проверялся именно лимит max_amount.
+  auto buy = buy_offer();
+  auto sell = sell_offer();
+  buy.limits.available = Usdt::from_units(50000);
+  sell.limits.available = Usdt::from_units(50000);
+
+  const auto volume = feasible_volume(buy, sell, Usdt::from_units(50000));
   EXPECT_EQ(volume.to_string(8), "10000.00000000");
 }
 
