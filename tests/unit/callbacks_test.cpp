@@ -9,10 +9,14 @@
 
 namespace {
 
+using p2p::app::AlertConfirmAction;
+using p2p::app::AlertStepAction;
 using p2p::app::is_valid_payment_code;
 using p2p::app::JournalConfirmAction;
 using p2p::app::JournalStepAction;
 using p2p::app::kMaxCallbackBytes;
+using p2p::app::make_alert_confirm_callback;
+using p2p::app::make_alert_step_callback;
 using p2p::app::make_journal_add_callback;
 using p2p::app::make_journal_confirm_callback;
 using p2p::app::make_journal_export_callback;
@@ -21,6 +25,8 @@ using p2p::app::make_journal_stats_callback;
 using p2p::app::make_journal_step_callback;
 using p2p::app::make_payment_filter_callback;
 using p2p::app::make_spread_callback;
+using p2p::app::parse_alert_confirm_callback;
+using p2p::app::parse_alert_step_callback;
 using p2p::app::parse_journal_add_callback;
 using p2p::app::parse_journal_confirm_callback;
 using p2p::app::parse_journal_export_callback;
@@ -247,6 +253,42 @@ TEST(JournalStepCallback, ParsesAndMakesSkipKeep) {
   for (const std::string data : {"", "journal:skip:x", "journal:keep ", "journal:SKIP",
                                  "journal:skip:keep"}) {
     EXPECT_FALSE(parse_journal_step_callback(data).has_value()) << data;
+  }
+}
+
+TEST(AlertConfirmCallback, ParsesAndMakesYesNoCancel) {
+  EXPECT_EQ(make_alert_confirm_callback(AlertConfirmAction::yes), "alert:confirm:yes");
+  EXPECT_EQ(make_alert_confirm_callback(AlertConfirmAction::no), "alert:confirm:no");
+  EXPECT_EQ(make_alert_confirm_callback(AlertConfirmAction::cancel), "alert:confirm:cancel");
+
+  const auto yes = parse_alert_confirm_callback("alert:confirm:yes");
+  ASSERT_TRUE(yes.has_value());
+  EXPECT_EQ(*yes, AlertConfirmAction::yes);
+  const auto no = parse_alert_confirm_callback("alert:confirm:no");
+  ASSERT_TRUE(no.has_value());
+  EXPECT_EQ(*no, AlertConfirmAction::no);
+  const auto cancel = parse_alert_confirm_callback("alert:confirm:cancel");
+  ASSERT_TRUE(cancel.has_value());
+  EXPECT_EQ(*cancel, AlertConfirmAction::cancel);
+}
+
+TEST(AlertConfirmCallback, RejectsBrokenPayload) {
+  for (const std::string data : {"", "alert:confirm:", "alert:confirm:maybe",
+                                 "alert:confirm:YES", "alert:confirm:yes:no",
+                                 "journal:confirm:yes", "alert:confirm"}) {
+    EXPECT_FALSE(parse_alert_confirm_callback(data).has_value()) << data;
+  }
+}
+
+TEST(AlertStepCallback, ParsesAndMakesSkipOnly) {
+  EXPECT_EQ(make_alert_step_callback(AlertStepAction::skip), "alert:skip");
+  const auto skip = parse_alert_step_callback("alert:skip");
+  ASSERT_TRUE(skip.has_value());
+  EXPECT_EQ(*skip, AlertStepAction::skip);
+
+  for (const std::string data : {"", "alert:skip:x", "alert:skip ", "alert:SKIP",
+                                 "alert:keep", "journal:skip"}) {
+    EXPECT_FALSE(parse_alert_step_callback(data).has_value()) << data;
   }
 }
 

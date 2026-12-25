@@ -95,4 +95,16 @@ enum class JournalStepAction { skip, keep };
 [[nodiscard]] std::optional<JournalStepAction> parse_journal_step_callback(std::string_view data);
 [[nodiscard]] std::string make_journal_step_callback(JournalStepAction action);
 
+// ---------- алерты (этап 5b) ----------
+
+// alert:confirm:yes|no|cancel
+enum class AlertConfirmAction { yes, no, cancel };
+[[nodiscard]] std::optional<AlertConfirmAction> parse_alert_confirm_callback(std::string_view data);
+[[nodiscard]] std::string make_alert_confirm_callback(AlertConfirmAction action);
+
+// alert:skip — пропустить опциональное поле FSM /alerts set.
+enum class AlertStepAction { skip };
+[[nodiscard]] std::optional<AlertStepAction> parse_alert_step_callback(std::string_view data);
+[[nodiscard]] std::string make_alert_step_callback(AlertStepAction action);
+
 }  // namespace p2p::app

@@ -71,7 +71,10 @@ endif()
 
 # ---------- app ----------
 add_library(p2p_app STATIC
+  src/app/alert_fsm.cpp
+  src/app/alert_key.cpp
   src/app/alert_service.cpp
+  src/app/alert_worker.cpp
   src/app/blacklist_service.cpp
   src/app/callbacks.cpp
   src/app/disclaimer.cpp

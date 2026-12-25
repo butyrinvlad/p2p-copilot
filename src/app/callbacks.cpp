@@ -18,6 +18,9 @@ constexpr std::string_view kJournalExportData = "journal:export";
 constexpr std::string_view kJournalSkipData = "journal:skip";
 constexpr std::string_view kJournalKeepData = "journal:keep";
 
+constexpr std::string_view kAlertConfirmPrefix = "alert:confirm:";
+constexpr std::string_view kAlertSkipData = "alert:skip";
+
 std::string checked_callback(std::string data) {
   if (data.size() > kMaxCallbackBytes) {
     throw std::length_error("callback_data exceeds Telegram limit");
@@ -199,6 +202,41 @@ std::optional<JournalStepAction> parse_journal_step_callback(std::string_view da
 
 std::string make_journal_step_callback(JournalStepAction action) {
   return std::string{action == JournalStepAction::skip ? kJournalSkipData : kJournalKeepData};
+}
+
+std::optional<AlertConfirmAction> parse_alert_confirm_callback(std::string_view data) {
+  if (data.rfind(kAlertConfirmPrefix, 0) != 0) return std::nullopt;
+
+  const auto rest = data.substr(kAlertConfirmPrefix.size());
+  if (rest == "yes") return AlertConfirmAction::yes;
+  if (rest == "no") return AlertConfirmAction::no;
+  if (rest == "cancel") return AlertConfirmAction::cancel;
+  return std::nullopt;
+}
+
+std::string make_alert_confirm_callback(AlertConfirmAction action) {
+  switch (action) {
+    case AlertConfirmAction::yes:
+      return std::string{kAlertConfirmPrefix} + "yes";
+    case AlertConfirmAction::no:
+      return std::string{kAlertConfirmPrefix} + "no";
+    case AlertConfirmAction::cancel:
+      return std::string{kAlertConfirmPrefix} + "cancel";
+  }
+  return std::string{kAlertConfirmPrefix} + "cancel";
+}
+
+std::optional<AlertStepAction> parse_alert_step_callback(std::string_view data) {
+  if (data == kAlertSkipData) return AlertStepAction::skip;
+  return std::nullopt;
+}
+
+std::string make_alert_step_callback(AlertStepAction action) {
+  switch (action) {
+    case AlertStepAction::skip:
+      return std::string{kAlertSkipData};
+  }
+  return std::string{kAlertSkipData};
 }
 
 }  // namespace p2p::app

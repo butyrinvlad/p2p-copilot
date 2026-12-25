@@ -450,6 +450,123 @@ std::string_view tr(TextKey key) noexcept {
 
     case TextKey::journal_stats_method_item:
       return "{}: {} сделок · {} {}";
+
+    // /alerts (этап 5b)
+    case TextKey::alert_usage:
+      return "Алерты:\n"
+             "/alerts set — создать правило\n"
+             "/alerts list — список правил\n"
+             "/alerts off [id] — выключить все или одно правило\n"
+             "/alerts remove <id> — удалить правило";
+
+    case TextKey::alert_set_ask_min_net_profit:
+      return "Мин. чистая прибыль в RUB (например 10.5) или нажмите «Пропустить».";
+
+    case TextKey::alert_set_ask_max_risk:
+      return "Макс. риск 0–100 или нажмите «Пропустить».";
+
+    case TextKey::alert_set_ask_assets:
+      return "Активы через запятую (например USDT) или нажмите «Пропустить».";
+
+    case TextKey::alert_set_ask_fiats:
+      return "Фиаты через запятую (например RUB) или нажмите «Пропустить».";
+
+    case TextKey::alert_set_ask_payment_methods:
+      return "Способы оплаты через запятую (например sber,tinkoff) или нажмите «Пропустить».";
+
+    case TextKey::alert_set_ask_quiet_hours:
+      return "Тихие часы UTC в формате HH:MM-HH:MM (например 22:00-08:00) или нажмите "
+             "«Пропустить».";
+
+    case TextKey::alert_set_ask_confirm:
+      return "Проверьте правило и подтвердите сохранение.";
+
+    case TextKey::alert_set_invalid_min_net_profit:
+      return "Некорректная сумма: неотрицательное число в RUB до 8 знаков после запятой. "
+             "Повторите ввод или нажмите «Пропустить».";
+
+    case TextKey::alert_set_invalid_max_risk:
+      return "Некорректный риск: целое число от 0 до 100. Повторите ввод или нажмите "
+             "«Пропустить».";
+
+    case TextKey::alert_set_invalid_assets:
+      return "Некорректные активы: коды [A-Z0-9] 2–16 символов через запятую. Повторите ввод "
+             "или нажмите «Пропустить».";
+
+    case TextKey::alert_set_invalid_fiats:
+      return "Некорректные фиаты: коды [A-Z0-9] 2–16 символов через запятую. Повторите ввод "
+             "или нажмите «Пропустить».";
+
+    case TextKey::alert_set_invalid_payment_methods:
+      return "Некорректные способы оплаты: коды [a-z0-9_] через запятую. Повторите ввод или "
+             "нажмите «Пропустить».";
+
+    case TextKey::alert_set_invalid_quiet_hours:
+      return "Некорректные тихие часы: нужен формат HH:MM-HH:MM, начало и конец различаются. "
+             "Повторите ввод или нажмите «Пропустить».";
+
+    case TextKey::alert_set_confirm_line:
+      return "Мин. прибыль: {} RUB\n"
+             "Макс. риск: {}\n"
+             "Активы: {}\n"
+             "Фиаты: {}\n"
+             "Оплата: {}\n"
+             "Тихие часы: {}";
+
+    case TextKey::alert_set_saved:
+      return "Правило #{} сохранено.";
+
+    case TextKey::alert_set_failed:
+      return "Не удалось сохранить правило. Попробуйте позже.";
+
+    case TextKey::alert_set_consent_required:
+      return "Чтобы создавать алерты, нужно согласие с условиями. Нажмите /start и подтвердите "
+             "согласие.";
+
+    case TextKey::alert_set_expired:
+      return "Черновик правила устарел или не найден. Начните заново: /alerts set.";
+
+    case TextKey::alert_cancel_done:
+      return "Создание правила отменено.";
+
+    case TextKey::alert_list_header:
+      return "Ваши правила алертов:";
+
+    case TextKey::alert_list_empty:
+      return "Правил алертов нет. Создайте: /alerts set.";
+
+    case TextKey::alert_list_item:
+      return "#{} [{}] прибыль ≥ {}, риск ≤ {}, активы: {}, фиаты: {}, оплата: {}, тихие: {}";
+
+    case TextKey::alert_off_all_done:
+      return "Выключено правил: {}.";
+
+    case TextKey::alert_off_one_done:
+      return "Правило #{} выключено.";
+
+    case TextKey::alert_off_not_found:
+      return "Правило не найдено.";
+
+    case TextKey::alert_remove_done:
+      return "Правило #{} удалено.";
+
+    case TextKey::alert_remove_not_found:
+      return "Правило не найдено.";
+
+    case TextKey::alert_notification:
+      return "Алерт #{}: {} · USDT/RUB\n"
+             "Покупка: {} RUB · продажа: {} RUB\n"
+             "Чистая прибыль: {} RUB ({}%)\n"
+             "Риск: {}";
+
+    case TextKey::alert_button_skip:
+      return "Пропустить";
+
+    case TextKey::alert_button_save:
+      return "Сохранить";
+
+    case TextKey::alert_button_cancel:
+      return "Отмена";
   }
 
   return "Ошибка локализации.";
