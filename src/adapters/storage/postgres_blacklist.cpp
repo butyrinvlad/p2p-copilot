@@ -140,7 +140,7 @@ std::vector<domain::BlacklistEntry> PostgresBlacklistRepository::list_pending() 
   return impl_->pool.run<std::vector<domain::BlacklistEntry>>(
       [](pqxx::connection& connection) {
         pqxx::work tx{connection};
-        const auto rows = tx.exec_params(
+        const auto rows = tx.exec(
             std::string{"SELECT "} + std::string{kEntryColumns} +
             "FROM blacklist_entries WHERE status = 'pending' ORDER BY created_at, id");
 
@@ -158,7 +158,7 @@ bool PostgresBlacklistRepository::moderate(std::int64_t entry_id, std::int64_t m
   return impl_->pool.run<bool>([entry_id, moderator_id, new_status](
                                    pqxx::connection& connection) {
     pqxx::work tx{connection};
-    const auto rows = tx.exec(
+    const auto rows = tx.exec_params(
         "UPDATE blacklist_entries "
         "SET status = $2, moderated_by = $3, moderated_at = now() "
         "WHERE id = $1 RETURNING id",

@@ -52,7 +52,7 @@ std::map<std::string, std::string> fetch_applied(pqxx::connection& connection) {
   std::map<std::string, std::string> applied;
 
   pqxx::work tx{connection};
-  for (const auto& row : tx.exec_params("SELECT version, checksum FROM schema_migrations")) {
+  for (const auto& row : tx.exec("SELECT version, checksum FROM schema_migrations")) {
     applied.emplace(row[0].as<std::string>(), row[1].as<std::string>());
   }
   tx.commit();
