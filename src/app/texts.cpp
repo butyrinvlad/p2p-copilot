@@ -52,11 +52,11 @@ std::string_view tr(TextKey key) noexcept {
       return "/start — начало работы и дисклеймер\n"
              "/help — эта справка\n"
              "/scan [код оплаты] — лучшие связки по текущему снимку\n"
-             "/risk <offer_id> — риск-скор ставки\n"
-             "/blacklist add <код> [причина] | list | remove <id> — чёрный список\n"
+             "/risk offer_id — риск-скор ставки\n"
+             "/blacklist add код [причина] | list | remove id — чёрный список\n"
              "/journal add | list [period] | stats [period] | export — журнал сделок\n"
-             "/alerts set | list | off [id] | remove <id> — правила алертов\n"
-             "/admin blacklist pending | approve <id> | reject <id> — модерация\n"
+             "/alerts set | list | off [id] | remove id — правила алертов\n"
+             "/admin blacklist pending | approve id | reject id — модерация\n"
              "\n"
              "Периоды: today | week | month | all (UTC, по умолчанию month).";
 
@@ -219,9 +219,9 @@ std::string_view tr(TextKey key) noexcept {
 
     case TextKey::bl_usage:
       return "Использование:\n"
-             "/blacklist add <код> [причина]\n"
+             "/blacklist add код [причина]\n"
              "/blacklist list\n"
-             "/blacklist remove <id>";
+             "/blacklist remove id";
 
     // /admin blacklist
     case TextKey::admin_bl_forbidden:
@@ -248,8 +248,8 @@ std::string_view tr(TextKey key) noexcept {
     case TextKey::admin_bl_usage:
       return "Использование:\n"
              "/admin blacklist pending\n"
-             "/admin blacklist approve <id>\n"
-             "/admin blacklist reject <id>";
+             "/admin blacklist approve id\n"
+             "/admin blacklist reject id";
 
     // /journal (этап 4b)
     case TextKey::journal_usage:
@@ -462,7 +462,7 @@ std::string_view tr(TextKey key) noexcept {
              "/alerts set — создать правило\n"
              "/alerts list — список правил\n"
              "/alerts off [id] — выключить все или одно правило\n"
-             "/alerts remove <id> — удалить правило";
+             "/alerts remove id — удалить правило";
 
     case TextKey::alert_set_ask_min_net_profit:
       return "Мин. чистая прибыль в RUB (например 10.5) или нажмите «Пропустить».";
