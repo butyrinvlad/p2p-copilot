@@ -68,6 +68,13 @@ if(NOT TgBot_FOUND)
     GIT_TAG v1.9
     GIT_SHALLOW TRUE)
   FetchContent_MakeAvailable(tgbotcpp)
+
+  # v1.9 объявляет add_library(TgBot ...) без NAMESPACE.
+  # TgBot::TgBot есть только у установленного пакета (install(EXPORT ... NAMESPACE TgBot::)),
+  # поэтому для сборки из исходников даём алиас сами.
+  if(TARGET TgBot AND NOT TARGET TgBot::TgBot)
+    add_library(TgBot::TgBot ALIAS TgBot)
+  endif()
 endif()
 
 if(NOT TARGET TgBot::TgBot)
