@@ -8,6 +8,8 @@
 #include <utility>
 #include <vector>
 
+#include "p2p/adapters/storage/pqxx_abi_compat.hpp"
+
 #include <pqxx/pqxx>
 
 namespace p2p::adapters::storage {

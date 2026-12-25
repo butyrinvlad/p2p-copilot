@@ -1,3 +1,5 @@
+#include "p2p/adapters/storage/pqxx_abi_compat.hpp"
+
 #include "p2p/adapters/storage/pg_pool.hpp"
 
 #include <stdexcept>

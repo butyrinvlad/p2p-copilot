@@ -9,6 +9,8 @@
 #include <utility>
 #include <vector>
 
+#include "p2p/adapters/storage/pqxx_abi_compat.hpp"
+
 #include <pqxx/pqxx>
 
 #include "p2p/adapters/storage/pg_pool.hpp"

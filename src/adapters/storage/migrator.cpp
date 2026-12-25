@@ -9,6 +9,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include "p2p/adapters/storage/pqxx_abi_compat.hpp"
+
 #include <pqxx/pqxx>
 
 #include "p2p/infra/logging.hpp"
