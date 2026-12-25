@@ -96,8 +96,8 @@ TEST_P(RiskGolden, MatchesGolden) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Golden, RiskGolden, ::testing::ValuesIn(load_cases()),
-                         [](const ::testing::TestParamInfo<RiskGoldenCase>& info) {
-                           return "case_" + std::to_string(info.index);
+                         [](const ::testing::TestParamInfo<RiskGoldenCase>& param_info) {
+                           return "case_" + std::to_string(param_info.index);
                          });
 
 TEST(RiskPolicyTest, FactorsMatchAdrExample) {

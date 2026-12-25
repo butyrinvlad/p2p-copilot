@@ -25,7 +25,7 @@ TEST(SpreadCallback, ParsesValidPair) {
 }
 
 TEST(SpreadCallback, RejectsBrokenPayload) {
-  for (const std::string& data : {"spread:", "spread:abc", "spread:1:", "spread::2",
+  for (const std::string data : {"spread:", "spread:abc", "spread:1:", "spread::2",
                                   "spread:1:2:3", "spread:1:2 ", "spread: 1:2", "spread:-1:2",
                                   "spread:0:2", "spread:1:0", "scan:1:2", ""}) {
     EXPECT_FALSE(parse_spread_callback(data).has_value()) << data;

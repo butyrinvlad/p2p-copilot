@@ -126,8 +126,8 @@ TEST_P(ProfitGolden, MatchesGolden) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Golden, ProfitGolden, ::testing::ValuesIn(load_cases()),
-                         [](const ::testing::TestParamInfo<GoldenCase>& info) {
-                           return info.param.name;
+                         [](const ::testing::TestParamInfo<GoldenCase>& param_info) {
+                           return param_info.param.name;
                          });
 
 TEST(ProfitPolicy, RejectsInvalidParams) {
