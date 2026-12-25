@@ -71,6 +71,7 @@ endif()
 
 # ---------- app ----------
 add_library(p2p_app STATIC
+  src/app/alert_service.cpp
   src/app/blacklist_service.cpp
   src/app/callbacks.cpp
   src/app/disclaimer.cpp
@@ -104,6 +105,7 @@ add_library(p2p_storage STATIC
   src/adapters/storage/db_probe.cpp
   src/adapters/storage/migrator.cpp
   src/adapters/storage/pg_pool.cpp
+  src/adapters/storage/postgres_alerts.cpp
   src/adapters/storage/postgres_blacklist.cpp
   src/adapters/storage/postgres_offers.cpp
   src/adapters/storage/postgres_store.cpp

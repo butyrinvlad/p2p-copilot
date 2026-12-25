@@ -10,12 +10,15 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "p2p/app/ports.hpp"
 #include "p2p/domain/blacklist.hpp"
 #include "p2p/domain/ports.hpp"
+#include "p2p/domain/ports/alert_repository.hpp"
 #include "p2p/domain/ports/blacklist_repository.hpp"
 #include "p2p/domain/ports/offer_repository.hpp"
 #include "p2p/domain/ports/trade_repository.hpp"
@@ -293,6 +296,83 @@ class FakeTradeRepository final : public domain::ITradeRepository {
   std::vector<domain::Trade> trades_;
   int add_calls{0};
   bool fail_add{false};
+
+ private:
+  std::int64_t next_id_{1};
+};
+
+// Правила алертов в памяти: id по порядку; list_enabled эмулирует JOIN users
+// (только активные пользователи из seed_user).
+class FakeAlertRepository final : public domain::IAlertRepository {
+ public:
+  std::int64_t add(const domain::Alert& alert) override {
+    domain::Alert copy = alert;
+    copy.id = next_id_++;
+    alerts_.push_back(std::move(copy));
+    return alerts_.back().id;
+  }
+
+  [[nodiscard]] std::vector<domain::Alert> list_by_user(std::int64_t user_id) override {
+    std::vector<domain::Alert> result;
+    for (const auto& alert : alerts_) {
+      if (alert.user_id == user_id) result.push_back(alert);
+    }
+    std::sort(result.begin(), result.end(),
+              [](const domain::Alert& lhs, const domain::Alert& rhs) { return lhs.id > rhs.id; });
+    return result;
+  }
+
+  [[nodiscard]] std::vector<domain::EnabledAlert> list_enabled() override {
+    std::vector<domain::EnabledAlert> result;
+    for (const auto& alert : alerts_) {
+      if (!alert.enabled) continue;
+      const auto tg = user_tg_id_.find(alert.user_id);
+      if (tg == user_tg_id_.end()) continue;
+      if (blocked_users_.count(alert.user_id) != 0) continue;
+      result.push_back(domain::EnabledAlert{alert, tg->second});
+    }
+    std::sort(result.begin(), result.end(),
+              [](const domain::EnabledAlert& lhs, const domain::EnabledAlert& rhs) {
+                return lhs.alert.id < rhs.alert.id;
+              });
+    return result;
+  }
+
+  std::size_t disable(std::int64_t user_id, std::optional<std::int64_t> alert_id) override {
+    std::size_t affected = 0;
+    for (auto& alert : alerts_) {
+      if (alert.user_id != user_id || !alert.enabled) continue;
+      if (alert_id && alert.id != *alert_id) continue;
+      alert.enabled = false;
+      ++affected;
+    }
+    return affected;
+  }
+
+  bool remove(std::int64_t user_id, std::int64_t alert_id) override {
+    for (auto it = alerts_.begin(); it != alerts_.end(); ++it) {
+      if (it->user_id == user_id && it->id == alert_id) {
+        alerts_.erase(it);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Тестовый помощник: регистрирует пользователя для эмуляции JOIN в list_enabled.
+  void seed_user(std::int64_t user_id, std::int64_t tg_user_id, bool active = true) {
+    if (active) {
+      user_tg_id_[user_id] = tg_user_id;
+      blocked_users_.erase(user_id);
+    } else {
+      user_tg_id_.erase(user_id);
+      blocked_users_.insert(user_id);
+    }
+  }
+
+  std::vector<domain::Alert> alerts_;
+  std::unordered_map<std::int64_t, std::int64_t> user_tg_id_;
+  std::unordered_set<std::int64_t> blocked_users_;
 
  private:
   std::int64_t next_id_{1};

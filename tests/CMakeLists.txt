@@ -1,12 +1,15 @@
 include(GoogleTest)
 
 add_executable(p2p_unit_tests
+  integration/postgres_alerts_test.cpp
   integration/postgres_blacklist_test.cpp
   integration/postgres_offers_test.cpp
   integration/postgres_store_test.cpp
   integration/postgres_trades_test.cpp
   support/db_cleanup.cpp
   unit/admin_blacklist_router_test.cpp
+  unit/alert_service_test.cpp
+  unit/alert_test.cpp
   unit/blacklist_router_test.cpp
   unit/blacklist_service_test.cpp
   unit/callbacks_test.cpp

@@ -18,6 +18,7 @@
 | 012 | Деньги, проценты и политика прибыли | [0012-money-and-profit-policy.md](0012-money-and-profit-policy.md) |
 | 013 | Формат `callback_data` и drill-down `/spread` | [0013-callback-data-and-spread.md](0013-callback-data-and-spread.md) |
 | 014 | Риск-модель и риск-скор контрагента | [0014-risk-model.md](0014-risk-model.md) |
+| 016 | Алерты: модель, дедупликация, тихие часы, воркер | [0016-alerts.md](0016-alerts.md) |
 
 ## Как менять решение
 Новое решение не редактирует старое: старый ADR получает статус `Superseded by ADR-XXXX`,
