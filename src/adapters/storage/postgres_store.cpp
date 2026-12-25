@@ -46,7 +46,7 @@ PostgresStore::~PostgresStore() = default;
 std::optional<domain::User> PostgresStore::find_by_external_id(domain::ExternalUserId external_id) {
   return impl_->pool.run<std::optional<domain::User>>([external_id](pqxx::connection& connection) {
     pqxx::work tx{connection};
-    const auto rows = tx.exec(
+    const auto rows = tx.exec_params(
         "SELECT id, tg_user_id, tg_username, locale, role, status, consent_version "
         "FROM users WHERE tg_user_id = $1 AND deleted_at IS NULL",
         pqxx::params{external_id});
@@ -62,7 +62,7 @@ bool PostgresStore::has_consent(domain::ExternalUserId external_id, domain::Cons
   return impl_->pool.run<bool>([external_id, document, document_sha256](
                                    pqxx::connection& connection) {
     pqxx::work tx{connection};
-    const auto rows = tx.exec(
+    const auto rows = tx.exec_params(
         "SELECT 1 FROM user_consents uc "
         "JOIN users u ON u.id = uc.user_id "
         "WHERE u.tg_user_id = $1 AND uc.document = $2 AND uc.document_sha256 = $3 LIMIT 1",
@@ -82,7 +82,7 @@ void PostgresStore::grant(domain::ExternalUserId external_id,
 
     // Одна транзакция: пользователь создаётся только в момент согласия.
     // Повторный вызов не создаёт дубль (ON CONFLICT DO NOTHING) и не «оживляет» blocked/gone.
-    tx.exec(
+    tx.exec_params(
         "WITH upserted AS ("
         "  INSERT INTO users (tg_user_id, tg_username, status, consent_version, consent_at, "
         "                     last_seen_at) "

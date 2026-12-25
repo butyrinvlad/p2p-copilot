@@ -79,7 +79,7 @@ std::optional<std::int64_t> PostgresBlacklistRepository::add(
 
     // Повтор (type, value_hash, added_by) — не ошибка, а nullopt (ON CONFLICT DO NOTHING).
     // Пустая причина пишется как NULL: NULLIF не требует nullable-биндинга в pqxx.
-    const auto rows = tx.exec(
+    const auto rows = tx.exec_params(
         "INSERT INTO blacklist_entries (type, value_hash, reason, status, added_by) "
         "VALUES ($1, $2, NULLIF($3, ''), 'pending', $4) "
         "ON CONFLICT (type, value_hash, added_by) DO NOTHING "
@@ -99,7 +99,7 @@ domain::RemoveOutcome PostgresBlacklistRepository::remove(std::int64_t entry_id,
       [entry_id, user_id](pqxx::connection& connection) {
         pqxx::work tx{connection};
 
-        const auto removed = tx.exec(
+        const auto removed = tx.exec_params(
             "DELETE FROM blacklist_entries WHERE id = $1 AND added_by = $2 RETURNING id",
             pqxx::params{entry_id, user_id});
         if (!removed.empty()) {
@@ -109,7 +109,7 @@ domain::RemoveOutcome PostgresBlacklistRepository::remove(std::int64_t entry_id,
 
         // Строка есть, но добавлена другим — not_owned; строки нет вовсе — not_found.
         const auto existing =
-            tx.exec("SELECT 1 FROM blacklist_entries WHERE id = $1", pqxx::params{entry_id});
+            tx.exec_params("SELECT 1 FROM blacklist_entries WHERE id = $1", pqxx::params{entry_id});
         tx.commit();
         return existing.empty() ? domain::RemoveOutcome::not_found
                                 : domain::RemoveOutcome::not_owned;
@@ -121,7 +121,7 @@ std::vector<domain::BlacklistEntry> PostgresBlacklistRepository::list_by_user(
   return impl_->pool.run<std::vector<domain::BlacklistEntry>>(
       [user_id](pqxx::connection& connection) {
         pqxx::work tx{connection};
-        const auto rows = tx.exec(
+        const auto rows = tx.exec_params(
             std::string{"SELECT "} + std::string{kEntryColumns} +
                 "FROM blacklist_entries WHERE added_by = $1 "
                 "ORDER BY created_at DESC, id DESC",
@@ -140,7 +140,7 @@ std::vector<domain::BlacklistEntry> PostgresBlacklistRepository::list_pending() 
   return impl_->pool.run<std::vector<domain::BlacklistEntry>>(
       [](pqxx::connection& connection) {
         pqxx::work tx{connection};
-        const auto rows = tx.exec(
+        const auto rows = tx.exec_params(
             std::string{"SELECT "} + std::string{kEntryColumns} +
             "FROM blacklist_entries WHERE status = 'pending' ORDER BY created_at, id");
 
@@ -171,7 +171,7 @@ bool PostgresBlacklistRepository::moderate(std::int64_t entry_id, std::int64_t m
 bool PostgresBlacklistRepository::is_approved(const std::string& value_hash) {
   return impl_->pool.run<bool>([value_hash](pqxx::connection& connection) {
     pqxx::work tx{connection};
-    const auto rows = tx.exec(
+    const auto rows = tx.exec_params(
         "SELECT EXISTS(SELECT 1 FROM blacklist_entries "
         "WHERE value_hash = $1 AND status = 'approved') AS ok",
         pqxx::params{value_hash});

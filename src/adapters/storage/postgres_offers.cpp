@@ -19,7 +19,7 @@ namespace {
 // table — только внутренние константы ("platforms"/"payment_methods"), не пользовательский ввод.
 std::int64_t lookup_id(pqxx::work& tx, std::string_view table, std::string_view code) {
   const std::string query = "SELECT id FROM " + std::string{table} + " WHERE code = $1";
-  const auto rows = tx.exec(query, pqxx::params{std::string{code}});
+  const auto rows = tx.exec_params(query, pqxx::params{std::string{code}});
 
   if (rows.empty()) {
     throw std::runtime_error("unknown " + std::string{table} + " code: " + std::string{code});
@@ -81,7 +81,7 @@ void PostgresOfferRepository::save_snapshot(domain::ProviderSnapshot& snapshot) 
     const auto platform_id = lookup_id(tx, "platforms", snapshot.provider_code);
 
     // Снимок — отдельная строка: «последний» определяется по её id, а не по времени.
-    snapshot_id = tx.exec(
+    snapshot_id = tx.exec_params(
                       "INSERT INTO offer_snapshots (platform_id, asset, fiat_currency) "
                       "VALUES ($1, $2, $3) RETURNING id",
                       pqxx::params{platform_id, snapshot.asset, snapshot.fiat})
@@ -97,7 +97,7 @@ void PostgresOfferRepository::save_snapshot(domain::ProviderSnapshot& snapshot) 
 
       const auto payment_id = lookup_id(tx, "payment_methods", offer.payment_method);
 
-      const auto rows = tx.exec(
+      const auto rows = tx.exec_params(
           "INSERT INTO p2p_offers (platform_id, external_offer_id, side, asset, fiat_currency, "
           "price, min_amount, max_amount, available_amount, payment_method_id, "
           "counterparty_rating, completed_orders, account_age_days, snapshot_id, snapshot_at) "
@@ -132,7 +132,7 @@ std::vector<domain::P2POffer> PostgresOfferRepository::latest(std::string_view p
   return impl_->pool.run<std::vector<domain::P2POffer>>(
       [platform_code](pqxx::connection& connection) {
         pqxx::work tx{connection};
-        const auto rows = tx.exec(
+        const auto rows = tx.exec_params(
             std::string{"WITH last AS ("} +
                 "SELECT max(s.id) AS id FROM offer_snapshots s "
                 "JOIN platforms p ON p.id = s.platform_id WHERE p.code = $1) "
@@ -157,7 +157,7 @@ std::vector<domain::P2POffer> PostgresOfferRepository::latest(std::string_view p
 std::optional<domain::P2POffer> PostgresOfferRepository::find_by_id(std::int64_t id) {
   return impl_->pool.run<std::optional<domain::P2POffer>>([id](pqxx::connection& connection) {
     pqxx::work tx{connection};
-    const auto rows = tx.exec(std::string{"SELECT "} + std::string{kOfferColumns} +
+    const auto rows = tx.exec_params(std::string{"SELECT "} + std::string{kOfferColumns} +
                                   "FROM p2p_offers o "
                                   "JOIN platforms p ON p.id = o.platform_id "
                                   "JOIN payment_methods pm ON pm.id = o.payment_method_id "
@@ -173,7 +173,7 @@ std::optional<domain::P2POffer> PostgresOfferRepository::find_by_id(std::int64_t
 std::int64_t PostgresOfferRepository::latest_snapshot_id(std::string_view platform_code) {
   return impl_->pool.run<std::int64_t>([platform_code](pqxx::connection& connection) {
     pqxx::work tx{connection};
-    const auto rows = tx.exec(
+    const auto rows = tx.exec_params(
         "SELECT max(s.id) FROM offer_snapshots s "
         "JOIN platforms p ON p.id = s.platform_id "
         "WHERE p.code = $1",

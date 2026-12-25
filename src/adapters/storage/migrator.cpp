@@ -52,7 +52,7 @@ std::map<std::string, std::string> fetch_applied(pqxx::connection& connection) {
   std::map<std::string, std::string> applied;
 
   pqxx::work tx{connection};
-  for (const auto& row : tx.exec("SELECT version, checksum FROM schema_migrations")) {
+  for (const auto& row : tx.exec_params("SELECT version, checksum FROM schema_migrations")) {
     applied.emplace(row[0].as<std::string>(), row[1].as<std::string>());
   }
   tx.commit();
@@ -147,7 +147,7 @@ int Migrator::run(bool dry_run) {
     const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now() - started);
     // pqxx::params работает и на 7.9, и на 7.10 (exec_params там уже deprecated).
-    tx.exec(
+    tx.exec_params(
         "INSERT INTO schema_migrations (version, name, checksum, duration_ms) VALUES ($1, $2, $3, $4)",
         pqxx::params{file.version, file.name, file.checksum, static_cast<int>(elapsed.count())});
     tx.commit();

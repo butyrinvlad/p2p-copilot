@@ -11,7 +11,7 @@ void exec_sql(const std::string& connection_string, const std::string& sql) {
   try {
     pqxx::connection connection{connection_string};
     pqxx::work tx{connection};
-    tx.exec(sql);
+    tx.exec_params(sql);
     tx.commit();
   } catch (const std::exception& error) {
     throw std::runtime_error("test cleanup failed: " + std::string{error.what()});
