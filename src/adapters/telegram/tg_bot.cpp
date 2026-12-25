@@ -231,12 +231,10 @@ void TelegramBot::Impl::send_message(const app::OutgoingMessage& message) {
       }
     }
 
-    // parseMode=HTML: разметка только в авторских строках, данные пользователя не подставляются.
-    if (markup) {
-      bot.getApi().sendMessage(message.chat_id, message.text, "HTML", false, false, 0, markup);
-    } else {
-      bot.getApi().sendMessage(message.chat_id, message.text, "HTML");
-    }
+    // tgbot-cpp v1.9: sendMessage(chatId, text, linkPreviewOptions, replyParameters,
+    // replyMarkup, parseMode, ...). parseMode=HTML: разметка только в авторских строках,
+    // данные пользователя не подставляются. Пустой markup эквивалентен nullptr.
+    bot.getApi().sendMessage(message.chat_id, message.text, nullptr, nullptr, markup, "HTML");
   } catch (const std::exception& error) {
     LOG_ERROR("sendMessage failed for chat {}: {}", message.chat_id, error.what());
   }

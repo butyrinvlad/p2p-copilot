@@ -30,18 +30,26 @@ void emit(spdlog::level::level_enum level, const std::source_location& location,
 
 void shutdown_logging();
 
+// location идёт до пачки Args: пакет параметров, за которым в сигнатуре есть
+// ещё параметр, — невыводимый контекст, и Args... из аргументов не выведется.
 template <class... Args>
-void log(spdlog::level::level_enum level, fmt::format_string<Args...> format, Args&&... args,
-         const std::source_location& location = std::source_location::current()) {
+void log(spdlog::level::level_enum level, const std::source_location& location,
+         fmt::format_string<Args...> format, Args&&... args) {
   if (!should_log(level)) return;
   emit(level, location, fmt::format(format, std::forward<Args>(args)...));
 }
 
 }  // namespace p2p::infra
 
-#define LOG_TRACE(...) ::p2p::infra::log(::spdlog::level::trace, __VA_ARGS__)
-#define LOG_DEBUG(...) ::p2p::infra::log(::spdlog::level::debug, __VA_ARGS__)
-#define LOG_INFO(...) ::p2p::infra::log(::spdlog::level::info, __VA_ARGS__)
-#define LOG_WARN(...) ::p2p::infra::log(::spdlog::level::warn, __VA_ARGS__)
-#define LOG_ERROR(...) ::p2p::infra::log(::spdlog::level::err, __VA_ARGS__)
-#define LOG_CRITICAL(...) ::p2p::infra::log(::spdlog::level::critical, __VA_ARGS__)
+#define LOG_TRACE(...) \
+  ::p2p::infra::log(::spdlog::level::trace, ::std::source_location::current(), __VA_ARGS__)
+#define LOG_DEBUG(...) \
+  ::p2p::infra::log(::spdlog::level::debug, ::std::source_location::current(), __VA_ARGS__)
+#define LOG_INFO(...) \
+  ::p2p::infra::log(::spdlog::level::info, ::std::source_location::current(), __VA_ARGS__)
+#define LOG_WARN(...) \
+  ::p2p::infra::log(::spdlog::level::warn, ::std::source_location::current(), __VA_ARGS__)
+#define LOG_ERROR(...) \
+  ::p2p::infra::log(::spdlog::level::err, ::std::source_location::current(), __VA_ARGS__)
+#define LOG_CRITICAL(...) \
+  ::p2p::infra::log(::spdlog::level::critical, ::std::source_location::current(), __VA_ARGS__)
