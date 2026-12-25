@@ -55,6 +55,7 @@ class AlertService {
   AlertService(const AlertService&) = delete;
   AlertService& operator=(const AlertService&) = delete;
 
+  [[nodiscard]] AlertServiceStatus check_consent(const domain::ExternalUserId& actor);
   [[nodiscard]] AlertAddResult add(const domain::ExternalUserId& actor, const AlertInput& input);
   [[nodiscard]] AlertListResult list(const domain::ExternalUserId& actor);
 

@@ -56,6 +56,9 @@ struct Config {
   bool mock_provider_enabled{false};
   std::uint64_t mock_provider_seed{42};
 
+  // Интервал фонового воркера алертов, секунды. 0 — воркер выключен.
+  std::uint32_t alerts_interval_seconds{300};
+
   std::string build_commit;
   std::string build_version;
 

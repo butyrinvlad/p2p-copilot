@@ -65,6 +65,22 @@ TEST(Config, AppliesDefaultsForOptionalValues) {
   EXPECT_FALSE(config.run_migrations);
   EXPECT_FALSE(config.mock_provider_enabled);
   EXPECT_EQ(config.mock_provider_seed, 42u);
+  EXPECT_EQ(config.alerts_interval_seconds, 300u);
+}
+
+TEST(Config, ParsesAlertsInterval) {
+  auto env = valid_app_env();
+  env["P2P_ALERTS_INTERVAL_SECONDS"] = "0";
+  auto config = Config::from_env(RunMode::App, lookup_for(env));
+  EXPECT_EQ(config.alerts_interval_seconds, 0u);
+
+  env["P2P_ALERTS_INTERVAL_SECONDS"] = "900";
+  config = Config::from_env(RunMode::App, lookup_for(env));
+  EXPECT_EQ(config.alerts_interval_seconds, 900u);
+
+  env["P2P_ALERTS_INTERVAL_SECONDS"] = "-1";
+  const auto message = error_of(env);
+  EXPECT_TRUE(contains(message, "P2P_ALERTS_INTERVAL_SECONDS")) << message;
 }
 
 TEST(Config, ParsesMockProviderSettings) {

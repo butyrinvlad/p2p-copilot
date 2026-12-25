@@ -13,6 +13,9 @@
 #include <string_view>
 #include <utility>
 
+#include "p2p/app/alert_fsm.hpp"
+#include "p2p/app/alert_service.hpp"
+#include "p2p/app/alert_validation.hpp"
 #include "p2p/app/blacklist_service.hpp"
 #include "p2p/app/callbacks.hpp"
 #include "p2p/app/journal_fsm.hpp"
@@ -405,22 +408,79 @@ std::vector<std::vector<InlineButton>> make_journal_list_keyboard(Period period,
   return keyboard;
 }
 
+// ---------- алерты (этап 5b) ----------
+
+std::string join_csv(const std::vector<std::string>& values) {
+  std::string result;
+  for (std::size_t index = 0; index < values.size(); ++index) {
+    if (index > 0) result += ", ";
+    result += values[index];
+  }
+  return result;
+}
+
+std::vector<std::vector<InlineButton>> make_alert_skip_keyboard() {
+  return {{InlineButton{std::string{tr(TextKey::alert_button_skip)},
+                        make_alert_step_callback(AlertStepAction::skip)}}};
+}
+
+std::vector<std::vector<InlineButton>> make_alert_confirm_keyboard() {
+  return {
+      {InlineButton{std::string{tr(TextKey::alert_button_save)},
+                    make_alert_confirm_callback(AlertConfirmAction::yes)}},
+      {InlineButton{std::string{tr(TextKey::alert_button_cancel)},
+                    make_alert_confirm_callback(AlertConfirmAction::no)}},
+  };
+}
+
+std::string render_alert_confirm(const AlertDraft& draft) {
+  const std::string min_profit =
+      draft.min_net_profit ? draft.min_net_profit->to_string(2) : std::string{"—"};
+  const std::string max_risk =
+      draft.max_risk ? std::to_string(*draft.max_risk) : std::string{"—"};
+  const std::string assets = draft.assets.empty() ? std::string{"—"} : join_csv(draft.assets);
+  const std::string fiats = draft.fiats.empty() ? std::string{"—"} : join_csv(draft.fiats);
+  const std::string methods =
+      draft.payment_methods.empty() ? std::string{"—"} : join_csv(draft.payment_methods);
+  const std::string quiet_hours =
+      draft.quiet_hours ? draft.quiet_hours->first + "-" + draft.quiet_hours->second
+                        : std::string{"—"};
+  return format_text(TextKey::alert_set_confirm_line,
+                     {min_profit, max_risk, assets, fiats, methods, quiet_hours}) +
+         "\n\n" + std::string{tr(TextKey::alert_set_ask_confirm)};
+}
+
+OutgoingMessage make_alert_ask_message(std::int64_t chat_id, TextKey key) {
+  OutgoingMessage message = make_message(chat_id, tr(key));
+  message.keyboard = make_alert_skip_keyboard();
+  return message;
+}
+
+OutgoingMessage make_alert_confirm_message(std::int64_t chat_id, const AlertDraft& draft) {
+  OutgoingMessage message = make_message(chat_id, render_alert_confirm(draft));
+  message.keyboard = make_alert_confirm_keyboard();
+  return message;
+}
+
 }  // namespace
 
 UpdateRouter::UpdateRouter(domain::IUserRepository& users, domain::IConsentRepository& consents,
                            IUpdateDedup& dedup, IHasher& hasher, ILogSink& log, ScanService* scans,
                            RiskService* risk_service, BlacklistService* blacklist_service,
                            TradeService* trade_service, JournalFsm* journal_fsm,
-                           domain::IOfferRepository* offers)
+                           domain::IOfferRepository* offers, AlertService* alert_service,
+                           AlertFsm* alert_fsm)
     : UpdateRouter(users, consents, dedup, hasher, log, current_disclaimer(), scans,
-                   risk_service, blacklist_service, trade_service, journal_fsm, offers) {}
+                   risk_service, blacklist_service, trade_service, journal_fsm, offers,
+                   alert_service, alert_fsm) {}
 
 UpdateRouter::UpdateRouter(domain::IUserRepository& users, domain::IConsentRepository& consents,
                            IUpdateDedup& dedup, IHasher& hasher, ILogSink& log,
                            DisclaimerDocument disclaimer, ScanService* scans,
                            RiskService* risk_service, BlacklistService* blacklist_service,
                            TradeService* trade_service, JournalFsm* journal_fsm,
-                           domain::IOfferRepository* offers)
+                           domain::IOfferRepository* offers, AlertService* alert_service,
+                           AlertFsm* alert_fsm)
     : users_(users),
       consents_(consents),
       dedup_(dedup),
@@ -432,7 +492,9 @@ UpdateRouter::UpdateRouter(domain::IUserRepository& users, domain::IConsentRepos
       blacklist_service_(blacklist_service),
       trade_service_(trade_service),
       journal_fsm_(journal_fsm),
-      offers_(offers) {
+      offers_(offers),
+      alert_service_(alert_service),
+      alert_fsm_(alert_fsm) {
   if (consent_version_.sha256.size() < kConsentTokenLength) {
     throw std::logic_error("consent hash is too short for a callback token");
   }
@@ -448,11 +510,18 @@ std::vector<OutgoingMessage> UpdateRouter::handle(const IncomingUpdate& update) 
     if (update.is_callback) return handle_callback(update);
     if (!update.command.empty()) return handle_command(update);
 
-    // Обычный текст: единственный потребитель — активный черновик /journal add.
+    // Обычный текст: потребитель — активный черновик /journal add или /alerts set.
+    // Приоритет у журнала; при старте одного FSM другой сбрасывается.
     // Без черновика молчим (как и раньше, когда адаптер не пропускал свободный текст).
-    if (!update.text.empty() && journal_fsm_ != nullptr) {
-      const auto draft = journal_fsm_->get(update.user_id);
-      if (draft) return {handle_journal_fsm_input(update, *draft)};
+    if (!update.text.empty()) {
+      if (journal_fsm_ != nullptr) {
+        const auto draft = journal_fsm_->get(update.user_id);
+        if (draft) return {handle_journal_fsm_input(update, *draft)};
+      }
+      if (alert_fsm_ != nullptr) {
+        const auto draft = alert_fsm_->get(update.user_id);
+        if (draft) return {handle_alert_fsm_input(update, *draft)};
+      }
     }
     return {};
   } catch (const std::exception& error) {
@@ -469,6 +538,7 @@ std::vector<OutgoingMessage> UpdateRouter::handle_command(const IncomingUpdate& 
   if (update.command == "/risk") return handle_risk(update);
   if (update.command == "/blacklist") return handle_blacklist(update);
   if (update.command == "/journal") return handle_journal(update);
+  if (update.command == "/alerts" || update.command == "alerts") return handle_alerts(update);
   if (update.command == "/admin") return handle_admin(update);
   if (update.command == "/help") {
     return {make_message(update.chat_id, tr(TextKey::help))};
@@ -859,6 +929,7 @@ std::vector<OutgoingMessage> UpdateRouter::handle_journal(const IncomingUpdate& 
     if (trade_service_->check_consent(update.user_id) != TradeServiceStatus::ok) {
       return {make_message(chat_id, tr(TextKey::journal_add_consent_required))};
     }
+    if (alert_fsm_ != nullptr) alert_fsm_->clear(update.user_id);
     (void)journal_fsm_->start(update.user_id);
     return {make_message(chat_id, tr(TextKey::journal_add_ask_platform))};
   }
@@ -1072,6 +1143,7 @@ std::vector<OutgoingMessage> UpdateRouter::handle_journal_callback(
     prefilled.fees = domain::DynamicMoney::from_minor(0, std::string{kFiat});
     if (!buy->payment_method.empty()) prefilled.payment_method_code = buy->payment_method;
 
+    if (alert_fsm_ != nullptr) alert_fsm_->clear(actor);
     (void)journal_fsm_->start_from_spread(actor, callback->buy_id, callback->sell_id, prefilled);
     return {make_message(chat_id, tr(TextKey::journal_add_ask_volume))};
   }
@@ -1310,6 +1382,298 @@ OutgoingMessage UpdateRouter::render_journal_export(const IncomingUpdate& update
   return message;
 }
 
+std::vector<OutgoingMessage> UpdateRouter::handle_alerts(const IncomingUpdate& update) {
+  const std::int64_t chat_id = update.chat_id;
+  const auto& args = update.args;
+
+  if (args.empty()) return {make_message(chat_id, tr(TextKey::alert_usage))};
+
+  const auto& sub = args.front();
+
+  if (sub == "set") {
+    if (alert_service_ == nullptr || alert_fsm_ == nullptr) {
+      return {make_message(chat_id, tr(TextKey::journal_unavailable))};
+    }
+    if (alert_service_->check_consent(update.user_id) != AlertServiceStatus::ok) {
+      return {make_message(chat_id, tr(TextKey::alert_set_consent_required))};
+    }
+    if (journal_fsm_ != nullptr) journal_fsm_->clear(update.user_id);
+    (void)alert_fsm_->start(update.user_id);
+    return {make_alert_ask_message(chat_id, TextKey::alert_set_ask_min_net_profit)};
+  }
+
+  if (sub == "list") {
+    if (alert_service_ == nullptr) {
+      return {make_message(chat_id, tr(TextKey::journal_unavailable))};
+    }
+    const auto result = alert_service_->list(update.user_id);
+    if (result.status != AlertServiceStatus::ok) {
+      return {make_message(chat_id, tr(TextKey::journal_unavailable))};
+    }
+    if (result.items.empty()) {
+      return {make_message(chat_id, tr(TextKey::alert_list_empty))};
+    }
+
+    std::string out{tr(TextKey::alert_list_header)};
+    out += '\n';
+    for (const auto& alert : result.items) {
+      const std::string min_profit =
+          alert.min_net_profit
+              ? alert.min_net_profit->to_string(2) + " " + alert.min_net_profit->currency()
+              : std::string{"—"};
+      const std::string max_risk =
+          alert.max_risk ? std::to_string(*alert.max_risk) : std::string{"—"};
+      const std::string quiet_hours =
+          alert.quiet_hours ? alert.quiet_hours->first + "-" + alert.quiet_hours->second
+                            : std::string{"—"};
+      out += format_text(TextKey::alert_list_item,
+                         {std::to_string(alert.id),
+                          std::string{alert.enabled ? "вкл" : "выкл"}, min_profit, max_risk,
+                          alert.assets.empty() ? std::string{"—"} : join_csv(alert.assets),
+                          alert.fiats.empty() ? std::string{"—"} : join_csv(alert.fiats),
+                          alert.payment_methods.empty() ? std::string{"—"}
+                                                        : join_csv(alert.payment_methods),
+                          quiet_hours});
+      out += '\n';
+    }
+    return {make_message(chat_id, out)};
+  }
+
+  if (sub == "off") {
+    if (alert_service_ == nullptr) {
+      return {make_message(chat_id, tr(TextKey::journal_unavailable))};
+    }
+    std::optional<std::int64_t> id;
+    if (args.size() >= 2) {
+      const auto parsed = parse_i64(args[1]);
+      if (!parsed) return {make_message(chat_id, tr(TextKey::alert_usage))};
+      id = *parsed;
+    }
+    const auto result = alert_service_->off(update.user_id, id);
+    if (result.status == AlertServiceStatus::not_found) {
+      return {make_message(chat_id, tr(TextKey::alert_off_not_found))};
+    }
+    if (result.status != AlertServiceStatus::ok) {
+      return {make_message(chat_id, tr(TextKey::journal_unavailable))};
+    }
+    if (id) {
+      return {make_message(chat_id,
+                           format_text(TextKey::alert_off_one_done, {std::to_string(*id)}))};
+    }
+    return {make_message(chat_id, format_text(TextKey::alert_off_all_done,
+                                              {std::to_string(result.affected)}))};
+  }
+
+  if (sub == "remove") {
+    if (alert_service_ == nullptr) {
+      return {make_message(chat_id, tr(TextKey::journal_unavailable))};
+    }
+    if (args.size() < 2) return {make_message(chat_id, tr(TextKey::alert_usage))};
+    const auto parsed = parse_i64(args[1]);
+    if (!parsed) return {make_message(chat_id, tr(TextKey::alert_usage))};
+
+    const auto result = alert_service_->remove(update.user_id, *parsed);
+    if (result.status == AlertServiceStatus::not_found) {
+      return {make_message(chat_id, tr(TextKey::alert_remove_not_found))};
+    }
+    if (result.status != AlertServiceStatus::ok) {
+      return {make_message(chat_id, tr(TextKey::journal_unavailable))};
+    }
+    return {make_message(chat_id,
+                         format_text(TextKey::alert_remove_done, {std::to_string(*parsed)}))};
+  }
+
+  return {make_message(chat_id, tr(TextKey::alert_usage))};
+}
+
+OutgoingMessage UpdateRouter::handle_alert_fsm_input(const IncomingUpdate& update,
+                                                     const AlertDraft& draft) {
+  const std::int64_t chat_id = update.chat_id;
+  const std::string& text = update.text;
+  AlertDraft next = draft;
+
+  auto fail = [&](TextKey key) {
+    OutgoingMessage message = make_message(chat_id, tr(key));
+    message.keyboard = make_alert_skip_keyboard();
+    return message;
+  };
+
+  auto store_and_ask = [&](AlertStep step, TextKey key) -> OutgoingMessage {
+    next.step = step;
+    if (!alert_fsm_->put(update.user_id, next)) {
+      return make_message(chat_id, tr(TextKey::alert_set_expired));
+    }
+    return make_alert_ask_message(chat_id, key);
+  };
+
+  switch (draft.step) {
+    case AlertStep::min_net_profit: {
+      const auto money = parse_money(text, "RUB");
+      if (!money || money->minor() < 0) return fail(TextKey::alert_set_invalid_min_net_profit);
+      next.min_net_profit = *money;
+      return store_and_ask(AlertStep::max_risk, TextKey::alert_set_ask_max_risk);
+    }
+
+    case AlertStep::max_risk: {
+      const auto risk = parse_i64(text);
+      if (!risk || *risk < 0 || *risk > 100) return fail(TextKey::alert_set_invalid_max_risk);
+      next.max_risk = static_cast<int>(*risk);
+      return store_and_ask(AlertStep::assets, TextKey::alert_set_ask_assets);
+    }
+
+    case AlertStep::assets: {
+      auto parts = alert_split_csv(text);
+      if (parts.empty()) return fail(TextKey::alert_set_invalid_assets);
+      for (auto& code : parts) {
+        code = alert_normalize_upper(code);
+        if (!alert_valid_asset(code)) return fail(TextKey::alert_set_invalid_assets);
+      }
+      next.assets = std::move(parts);
+      return store_and_ask(AlertStep::fiats, TextKey::alert_set_ask_fiats);
+    }
+
+    case AlertStep::fiats: {
+      auto parts = alert_split_csv(text);
+      if (parts.empty()) return fail(TextKey::alert_set_invalid_fiats);
+      for (auto& code : parts) {
+        code = alert_normalize_upper(code);
+        if (!alert_valid_asset(code)) return fail(TextKey::alert_set_invalid_fiats);
+      }
+      next.fiats = std::move(parts);
+      return store_and_ask(AlertStep::payment_methods,
+                           TextKey::alert_set_ask_payment_methods);
+    }
+
+    case AlertStep::payment_methods: {
+      auto parts = alert_split_csv(text);
+      if (parts.empty()) return fail(TextKey::alert_set_invalid_payment_methods);
+      for (const auto& code : parts) {
+        if (!alert_valid_payment_code(code)) {
+          return fail(TextKey::alert_set_invalid_payment_methods);
+        }
+      }
+      next.payment_methods = std::move(parts);
+      return store_and_ask(AlertStep::quiet_hours, TextKey::alert_set_ask_quiet_hours);
+    }
+
+    case AlertStep::quiet_hours: {
+      const auto parsed = alert_parse_quiet_hours(text);
+      if (!parsed) return fail(TextKey::alert_set_invalid_quiet_hours);
+      // start == end — «нет тихих часов» (AlertService такой диапазон не хранит).
+      if (parsed->first == parsed->second) {
+        next.quiet_hours = std::nullopt;
+      } else {
+        next.quiet_hours = *parsed;
+      }
+      next.step = AlertStep::confirm;
+      if (!alert_fsm_->put(update.user_id, next)) {
+        return make_message(chat_id, tr(TextKey::alert_set_expired));
+      }
+      return make_alert_confirm_message(chat_id, next);
+    }
+
+    case AlertStep::confirm:
+      return make_alert_confirm_message(chat_id, draft);
+
+    case AlertStep::idle:
+      return make_message(chat_id, tr(TextKey::alert_usage));
+  }
+
+  return make_message(chat_id, tr(TextKey::alert_usage));
+}
+
+std::vector<OutgoingMessage> UpdateRouter::handle_alert_callback(const IncomingUpdate& update) {
+  const std::int64_t chat_id = update.chat_id;
+  const domain::ExternalUserId actor = update.user_id;
+  const std::string& data = update.callback_data;
+
+  if (const auto action = parse_alert_confirm_callback(data)) {
+    if (alert_fsm_ == nullptr || alert_service_ == nullptr) {
+      return {make_message(chat_id, tr(TextKey::journal_unavailable))};
+    }
+    const auto draft = alert_fsm_->get(actor);
+    if (!draft || draft->step != AlertStep::confirm) {
+      return {make_message(chat_id, tr(TextKey::alert_set_expired))};
+    }
+
+    if (*action == AlertConfirmAction::yes) {
+      AlertInput input;
+      input.min_net_profit = draft->min_net_profit;
+      input.max_risk = draft->max_risk;
+      input.assets = draft->assets;
+      input.fiats = draft->fiats;
+      input.payment_methods = draft->payment_methods;
+      input.quiet_hours = draft->quiet_hours;
+      input.enabled = true;
+
+      const auto result = alert_service_->add(actor, input);
+      alert_fsm_->clear(actor);
+      switch (result.status) {
+        case AlertServiceStatus::ok:
+          return {make_message(chat_id, format_text(TextKey::alert_set_saved,
+                                                    {std::to_string(result.id.value_or(0))}))};
+        case AlertServiceStatus::consent_required:
+          return {make_message(chat_id, tr(TextKey::alert_set_consent_required))};
+        case AlertServiceStatus::invalid:
+        case AlertServiceStatus::forbidden:
+        case AlertServiceStatus::not_found:
+          return {make_message(chat_id, tr(TextKey::alert_set_failed))};
+      }
+    }
+
+    alert_fsm_->clear(actor);
+    return {make_message(chat_id, tr(TextKey::alert_cancel_done))};
+  }
+
+  if (parse_alert_step_callback(data)) {
+    if (alert_fsm_ == nullptr) {
+      return {make_message(chat_id, tr(TextKey::journal_unavailable))};
+    }
+    const auto draft = alert_fsm_->get(actor);
+    if (!draft) return {make_message(chat_id, tr(TextKey::alert_set_expired))};
+
+    AlertDraft next = *draft;
+    auto expired = [&]() -> std::vector<OutgoingMessage> {
+      return {make_message(chat_id, tr(TextKey::alert_set_expired))};
+    };
+    auto advance = [&](AlertStep step, TextKey ask) -> std::vector<OutgoingMessage> {
+      next.step = step;
+      if (!alert_fsm_->put(actor, next)) return expired();
+      return {make_alert_ask_message(chat_id, ask)};
+    };
+
+    switch (next.step) {
+      case AlertStep::min_net_profit:
+        next.min_net_profit = std::nullopt;
+        return advance(AlertStep::max_risk, TextKey::alert_set_ask_max_risk);
+      case AlertStep::max_risk:
+        next.max_risk = std::nullopt;
+        return advance(AlertStep::assets, TextKey::alert_set_ask_assets);
+      case AlertStep::assets:
+        next.assets.clear();
+        return advance(AlertStep::fiats, TextKey::alert_set_ask_fiats);
+      case AlertStep::fiats:
+        next.fiats.clear();
+        return advance(AlertStep::payment_methods,
+                       TextKey::alert_set_ask_payment_methods);
+      case AlertStep::payment_methods:
+        next.payment_methods.clear();
+        return advance(AlertStep::quiet_hours, TextKey::alert_set_ask_quiet_hours);
+      case AlertStep::quiet_hours:
+        next.quiet_hours = std::nullopt;
+        next.step = AlertStep::confirm;
+        if (!alert_fsm_->put(actor, next)) return expired();
+        return {make_alert_confirm_message(chat_id, next)};
+      case AlertStep::confirm:
+        return {make_alert_confirm_message(chat_id, next)};
+      case AlertStep::idle:
+        return {make_message(chat_id, tr(TextKey::alert_usage))};
+    }
+  }
+
+  return {make_message(chat_id, tr(TextKey::alert_usage))};
+}
+
 std::vector<OutgoingMessage> UpdateRouter::handle_callback(const IncomingUpdate& update) {
   if (update.callback_data == kDeclineData) {
     // Согласие не даём, в БД ничего не пишем. Бот не инициирует сообщения до согласия.
@@ -1329,6 +1693,11 @@ std::vector<OutgoingMessage> UpdateRouter::handle_callback(const IncomingUpdate&
   // Журнал сделок: journal:list/stats/export/add/confirm/skip/keep.
   if (update.callback_data.rfind("journal:", 0) == 0) {
     return handle_journal_callback(update);
+  }
+
+  // Алерты: alert:confirm:yes|no|cancel, alert:skip.
+  if (update.callback_data.rfind("alert:", 0) == 0) {
+    return handle_alert_callback(update);
   }
 
   if (update.callback_data.rfind(kAcceptPrefix, 0) != 0) {

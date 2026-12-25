@@ -20,7 +20,10 @@ class RiskService;
 class BlacklistService;
 class TradeService;
 class JournalFsm;
+class AlertService;
+class AlertFsm;
 struct JournalDraft;
+struct AlertDraft;
 struct ScanFilters;
 
 // Единственное место, где принимаются решения по входящему апдейту.
@@ -31,14 +34,16 @@ class UpdateRouter {
                IUpdateDedup& dedup, IHasher& hasher, ILogSink& log, ScanService* scans = nullptr,
                RiskService* risk_service = nullptr, BlacklistService* blacklist_service = nullptr,
                TradeService* trade_service = nullptr, JournalFsm* journal_fsm = nullptr,
-               domain::IOfferRepository* offers = nullptr);
+               domain::IOfferRepository* offers = nullptr, AlertService* alert_service = nullptr,
+               AlertFsm* alert_fsm = nullptr);
 
   // Для тестов: подменяем документ, чтобы проверить сценарий «текст изменили».
   UpdateRouter(domain::IUserRepository& users, domain::IConsentRepository& consents,
                IUpdateDedup& dedup, IHasher& hasher, ILogSink& log, DisclaimerDocument disclaimer,
                ScanService* scans = nullptr, RiskService* risk_service = nullptr,
                BlacklistService* blacklist_service = nullptr, TradeService* trade_service = nullptr,
-               JournalFsm* journal_fsm = nullptr, domain::IOfferRepository* offers = nullptr);
+               JournalFsm* journal_fsm = nullptr, domain::IOfferRepository* offers = nullptr,
+               AlertService* alert_service = nullptr, AlertFsm* alert_fsm = nullptr);
 
   [[nodiscard]] std::vector<OutgoingMessage> handle(const IncomingUpdate& update);
 
@@ -62,6 +67,12 @@ class UpdateRouter {
                                                     std::size_t page);
   [[nodiscard]] OutgoingMessage render_journal_stats(const IncomingUpdate& update, Period period);
   [[nodiscard]] OutgoingMessage render_journal_export(const IncomingUpdate& update);
+
+  // /alerts: set (FSM), list, off, remove + alert:* callbacks.
+  [[nodiscard]] std::vector<OutgoingMessage> handle_alerts(const IncomingUpdate& update);
+  [[nodiscard]] OutgoingMessage handle_alert_fsm_input(const IncomingUpdate& update,
+                                                       const AlertDraft& draft);
+  [[nodiscard]] std::vector<OutgoingMessage> handle_alert_callback(const IncomingUpdate& update);
 
   // Общий путь для /scan и callback-фильтров scan:*: запрос снимка и отрисовка.
   [[nodiscard]] std::vector<OutgoingMessage> scan_reply(std::int64_t chat_id,
@@ -87,6 +98,8 @@ class UpdateRouter {
   TradeService* trade_service_{nullptr};
   JournalFsm* journal_fsm_{nullptr};
   domain::IOfferRepository* offers_{nullptr};
+  AlertService* alert_service_{nullptr};
+  AlertFsm* alert_fsm_{nullptr};
 };
 
 }  // namespace p2p::app

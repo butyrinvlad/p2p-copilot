@@ -9,6 +9,7 @@ add_executable(p2p_unit_tests
   support/db_cleanup.cpp
   unit/admin_blacklist_router_test.cpp
   unit/alert_fsm_test.cpp
+  unit/alert_router_test.cpp
   unit/alert_service_test.cpp
   unit/alert_test.cpp
   unit/alert_worker_test.cpp

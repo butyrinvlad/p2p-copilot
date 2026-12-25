@@ -61,6 +61,21 @@ struct AlertServiceFixture : ::testing::Test {
 
 }  // namespace
 
+TEST_F(AlertServiceFixture, CheckConsentOkForKnownConsentedUser) {
+  auto service = make_service();
+  EXPECT_EQ(service.check_consent(alice), AlertServiceStatus::ok);
+  EXPECT_EQ(service.check_consent(bob), AlertServiceStatus::ok);
+}
+
+TEST_F(AlertServiceFixture, CheckConsentRequiresKnownUserAndGrant) {
+  auto service = make_service();
+  EXPECT_EQ(service.check_consent(no_consent), AlertServiceStatus::consent_required);
+  EXPECT_EQ(service.check_consent(stranger), AlertServiceStatus::consent_required);
+
+  grant(no_consent);
+  EXPECT_EQ(service.check_consent(no_consent), AlertServiceStatus::ok);
+}
+
 TEST_F(AlertServiceFixture, AddRequiresKnownUserAndConsent) {
   auto service = make_service();
 

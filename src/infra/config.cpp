@@ -2,6 +2,7 @@
 
 #include <cstdlib>
 #include <initializer_list>
+#include <limits>
 #include <regex>
 #include <utility>
 
@@ -140,6 +141,17 @@ Config Config::from_env(RunMode mode, const EnvLookup& lookup) {
                  errors);
   config.mock_provider_seed = parse_u64(value_or(lookup, "MOCK_PROVIDER_SEED", "42"),
                                         "MOCK_PROVIDER_SEED", 42, errors);
+  const std::string alerts_interval =
+      value_or(lookup, "P2P_ALERTS_INTERVAL_SECONDS", "300");
+  if (!alerts_interval.empty() && alerts_interval.front() == '-') {
+    errors.push_back("P2P_ALERTS_INTERVAL_SECONDS: expected value in [0, " +
+                     std::to_string(std::numeric_limits<std::uint32_t>::max()) + "], got '" +
+                     alerts_interval + "'");
+  } else {
+    config.alerts_interval_seconds = parse_u32(
+        alerts_interval, "P2P_ALERTS_INTERVAL_SECONDS", 0,
+        std::numeric_limits<std::uint32_t>::max(), 300, errors);
+  }
 
   const auto info = build_info();
   config.build_commit = std::string{info.commit};

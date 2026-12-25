@@ -12,11 +12,15 @@
 #include "p2p/adapters/http/health_server.hpp"
 #include "p2p/adapters/scanners/mock_provider.hpp"
 #include "p2p/adapters/storage/db_probe.hpp"
+#include "p2p/adapters/storage/postgres_alerts.hpp"
 #include "p2p/adapters/storage/postgres_blacklist.hpp"
 #include "p2p/adapters/storage/postgres_offers.hpp"
 #include "p2p/adapters/storage/postgres_store.hpp"
 #include "p2p/adapters/storage/postgres_trades.hpp"
 #include "p2p/adapters/telegram/tg_bot.hpp"
+#include "p2p/app/alert_fsm.hpp"
+#include "p2p/app/alert_service.hpp"
+#include "p2p/app/alert_worker.hpp"
 #include "p2p/app/blacklist_service.hpp"
 #include "p2p/app/disclaimer.hpp"
 #include "p2p/app/journal_fsm.hpp"
@@ -68,6 +72,8 @@ int main() {
                                                                   config.db_pool_size};
     adapters::storage::PostgresTradeRepository trade_repo{config.database_url.get(),
                                                           config.db_pool_size};
+    adapters::storage::PostgresAlertRepository alert_repo{config.database_url.get(),
+                                                          config.db_pool_size};
     adapters::scanners::MockProvider provider{
         adapters::scanners::MockProviderOptions{"mock", config.mock_provider_seed}};
     infra::MemoryUpdateDedup dedup;
@@ -81,10 +87,13 @@ int main() {
                                             disclaimer_sha256};
     app::RiskService risk_service{offers, blacklist_repo, hasher};
     app::TradeService trade_service{trade_repo, store, store, hasher, disclaimer_sha256};
+    app::AlertService alert_service{alert_repo, store, store, hasher, disclaimer_sha256};
     app::JournalFsm journal_fsm;
+    app::AlertFsm alert_fsm;
     app::ScanService scans{provider, offers, config.mock_provider_enabled, app::ScanSettings{}};
     app::UpdateRouter router{store, store, dedup, hasher, log_sink, &scans, &risk_service,
-                             &blacklist_service, &trade_service, &journal_fsm, &offers};
+                             &blacklist_service, &trade_service, &journal_fsm, &offers,
+                             &alert_service, &alert_fsm};
     infra::ThreadPool workers{config.worker_threads};
 
     std::vector<adapters::http::HealthProbe> probes;
@@ -99,14 +108,20 @@ int main() {
 
     adapters::telegram::TelegramBot bot{
         adapters::telegram::BotOptions{config.telegram_token.get(), 10, 100}, router, workers};
+    app::AlertWorker alert_worker{
+        scans, risk_service, alert_repo, log_sink,
+        [&bot](const app::OutgoingMessage& message) { bot.send(message); },
+        std::chrono::seconds{config.alerts_interval_seconds}};
     bot.start();
+    alert_worker.start();
 
     std::signal(SIGINT, handle_signal);
     std::signal(SIGTERM, handle_signal);
 
     wait_for_shutdown();
 
-    LOG_INFO("shutdown requested: stopping telegram, draining workers, stopping http");
+    LOG_INFO("shutdown requested: stopping alert worker, telegram, draining workers, stopping http");
+    alert_worker.stop();
     bot.stop();
     workers.shutdown();
     health.stop();
