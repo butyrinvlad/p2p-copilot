@@ -15,6 +15,7 @@ add_executable(p2p_unit_tests
   unit/dynamic_money_test.cpp
   unit/journal_fsm_test.cpp
   unit/journal_period_test.cpp
+  unit/journal_router_test.cpp
   unit/logging_leak_test.cpp
   unit/migrator_test.cpp
   unit/mock_provider_test.cpp

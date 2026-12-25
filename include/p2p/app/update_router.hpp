@@ -1,20 +1,26 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 #include "p2p/app/disclaimer.hpp"
+#include "p2p/app/journal_period.hpp"
 #include "p2p/app/messages.hpp"
 #include "p2p/app/ports.hpp"
 #include "p2p/domain/consent.hpp"
 #include "p2p/domain/ports.hpp"
+#include "p2p/domain/ports/offer_repository.hpp"
 
 namespace p2p::app {
 
 class ScanService;
 class RiskService;
 class BlacklistService;
+class TradeService;
+class JournalFsm;
+struct JournalDraft;
 struct ScanFilters;
 
 // Единственное место, где принимаются решения по входящему апдейту.
@@ -23,14 +29,16 @@ class UpdateRouter {
  public:
   UpdateRouter(domain::IUserRepository& users, domain::IConsentRepository& consents,
                IUpdateDedup& dedup, IHasher& hasher, ILogSink& log, ScanService* scans = nullptr,
-               RiskService* risk_service = nullptr,
-               BlacklistService* blacklist_service = nullptr);
+               RiskService* risk_service = nullptr, BlacklistService* blacklist_service = nullptr,
+               TradeService* trade_service = nullptr, JournalFsm* journal_fsm = nullptr,
+               domain::IOfferRepository* offers = nullptr);
 
   // Для тестов: подменяем документ, чтобы проверить сценарий «текст изменили».
   UpdateRouter(domain::IUserRepository& users, domain::IConsentRepository& consents,
                IUpdateDedup& dedup, IHasher& hasher, ILogSink& log, DisclaimerDocument disclaimer,
                ScanService* scans = nullptr, RiskService* risk_service = nullptr,
-               BlacklistService* blacklist_service = nullptr);
+               BlacklistService* blacklist_service = nullptr, TradeService* trade_service = nullptr,
+               JournalFsm* journal_fsm = nullptr, domain::IOfferRepository* offers = nullptr);
 
   [[nodiscard]] std::vector<OutgoingMessage> handle(const IncomingUpdate& update);
 
@@ -44,6 +52,16 @@ class UpdateRouter {
   [[nodiscard]] std::vector<OutgoingMessage> handle_risk(const IncomingUpdate& update);
   [[nodiscard]] std::vector<OutgoingMessage> handle_blacklist(const IncomingUpdate& update);
   [[nodiscard]] std::vector<OutgoingMessage> handle_admin(const IncomingUpdate& update);
+
+  // /journal: add (FSM), list, stats, export.
+  [[nodiscard]] std::vector<OutgoingMessage> handle_journal(const IncomingUpdate& update);
+  [[nodiscard]] OutgoingMessage handle_journal_fsm_input(const IncomingUpdate& update,
+                                                         const JournalDraft& draft);
+  [[nodiscard]] std::vector<OutgoingMessage> handle_journal_callback(const IncomingUpdate& update);
+  [[nodiscard]] OutgoingMessage render_journal_list(const IncomingUpdate& update, Period period,
+                                                    std::size_t page);
+  [[nodiscard]] OutgoingMessage render_journal_stats(const IncomingUpdate& update, Period period);
+  [[nodiscard]] OutgoingMessage render_journal_export(const IncomingUpdate& update);
 
   // Общий путь для /scan и callback-фильтров scan:*: запрос снимка и отрисовка.
   [[nodiscard]] std::vector<OutgoingMessage> scan_reply(std::int64_t chat_id,
@@ -66,6 +84,9 @@ class UpdateRouter {
   ScanService* scans_{nullptr};
   RiskService* risk_service_{nullptr};
   BlacklistService* blacklist_service_{nullptr};
+  TradeService* trade_service_{nullptr};
+  JournalFsm* journal_fsm_{nullptr};
+  domain::IOfferRepository* offers_{nullptr};
 };
 
 }  // namespace p2p::app

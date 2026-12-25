@@ -139,8 +139,8 @@ void TelegramBot::Impl::dispatch(const TgBot::Update::Ptr& update) {
     return;
   }
 
-  if (update->message && !update->message->text.empty() &&
-      update->message->text.front() == '/') {
+  // Пропускаем и команды, и свободный текст: текст нужен FSM /journal add.
+  if (update->message && !update->message->text.empty()) {
     enqueue(map_message(*update), {});
   }
 }
@@ -157,6 +157,7 @@ app::IncomingUpdate TelegramBot::Impl::map_message(const TgBot::Update& update) 
   auto parsed = parse_command(message->text);
   incoming.command = std::move(parsed.command);
   incoming.args = std::move(parsed.args);
+  incoming.text = message->text;
 
   return incoming;
 }
@@ -231,12 +232,26 @@ void TelegramBot::Impl::send_message(const app::OutgoingMessage& message) {
       }
     }
 
+    if (message.attachment) {
+      // tgbot-cpp v1.9: sendDocument(chatId, document, thumbnail, caption, replyParameters,
+      // replyMarkup, parseMode, ...). InputFile из памяти — файл с полями data/fileName/mimeType.
+      auto file = std::make_shared<TgBot::InputFile>();
+      file->data = message.attachment->data;
+      file->fileName = message.attachment->filename;
+      file->mimeType = message.attachment->mime;
+
+      bot.getApi().sendDocument(message.chat_id, file, std::string{}, message.text, nullptr,
+                                markup, "HTML");
+      return;
+    }
+
     // tgbot-cpp v1.9: sendMessage(chatId, text, linkPreviewOptions, replyParameters,
     // replyMarkup, parseMode, ...). parseMode=HTML: разметка только в авторских строках,
     // данные пользователя не подставляются. Пустой markup эквивалентен nullptr.
     bot.getApi().sendMessage(message.chat_id, message.text, nullptr, nullptr, markup, "HTML");
   } catch (const std::exception& error) {
-    LOG_ERROR("sendMessage failed for chat {}: {}", message.chat_id, error.what());
+    LOG_ERROR("send{} failed for chat {}: {}", message.attachment ? "Document" : "Message",
+              message.chat_id, error.what());
   }
 }
 

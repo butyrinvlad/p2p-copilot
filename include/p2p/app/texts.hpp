@@ -99,7 +99,8 @@ enum class TextKey {
   journal_add_invalid_fees,
   journal_add_invalid_payment_method,
   journal_add_invalid_notes,
-  journal_add_confirm_line,  // один {}: готовая сводка перед подтверждением
+  journal_add_confirm_line,  // 13 {}: площадка, актив, фиат, покупка, фиат, продажа, фиат,
+                             // объём, актив, издержки, фиат, способ оплаты, заметка
   journal_add_saved,
   journal_add_failed,
   journal_add_consent_required,
@@ -134,6 +135,13 @@ enum class TextKey {
   journal_confirm_no,
   journal_confirm_cancel,
   journal_cancel_done,
+  journal_unavailable,
+  journal_add_ask_confirm,
+  journal_add_expired,
+  journal_add_payment_prefilled,
+  journal_stats_top_item,
+  journal_stats_platform_item,
+  journal_stats_method_item,
 };
 
 [[nodiscard]] std::string_view tr(TextKey key) noexcept;

@@ -42,6 +42,7 @@ struct IncomingUpdate {
   std::string command;             // "/start" для команд, пусто для callback
   std::vector<std::string> args;   // аргументы команды без "@botname"
   std::string callback_data;       // "consent:accept:<version>" и подобные
+  std::string text;                // исходный текст сообщения (для FSM /journal add)
 };
 
 }  // namespace p2p::app

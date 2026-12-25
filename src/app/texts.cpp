@@ -318,7 +318,14 @@ std::string_view tr(TextKey key) noexcept {
       return "Заметка слишком длинная: до 500 символов. Повторите ввод или нажмите «Пропустить».";
 
     case TextKey::journal_add_confirm_line:
-      return "{}";
+      return "Площадка: {}\n"
+             "Актив/фиат: {}/{}\n"
+             "Покупка: {} {}\n"
+             "Продажа: {} {}\n"
+             "Объём: {} {}\n"
+             "Издержки: {} {}\n"
+             "Способ оплаты: {}\n"
+             "Заметка: {}";
 
     case TextKey::journal_add_saved:
       return "Сделка #{} сохранена.";
@@ -346,7 +353,7 @@ std::string_view tr(TextKey key) noexcept {
       return "#{} {} {} {}/{} {} ({}%)";
 
     case TextKey::journal_list_page_info:
-      return "Страница {} из {}";
+      return "Страница {} из {} (всего {})";
 
     case TextKey::journal_stats_header:
       return "Статистика журнала ({}):";
@@ -422,6 +429,27 @@ std::string_view tr(TextKey key) noexcept {
 
     case TextKey::journal_cancel_done:
       return "Добавление сделки отменено.";
+
+    case TextKey::journal_unavailable:
+      return "Журнал сделок сейчас недоступен. Попробуйте позже.";
+
+    case TextKey::journal_add_ask_confirm:
+      return "Подтвердите сохранение сделки кнопками ниже.";
+
+    case TextKey::journal_add_expired:
+      return "Черновик сделки устарел или не найден. Начните заново: /journal add.";
+
+    case TextKey::journal_add_payment_prefilled:
+      return "Из ставки: {}";
+
+    case TextKey::journal_stats_top_item:
+      return "#{}: {} {}";
+
+    case TextKey::journal_stats_platform_item:
+      return "{}: {} сделок · {} {}";
+
+    case TextKey::journal_stats_method_item:
+      return "{}: {} сделок · {} {}";
   }
 
   return "Ошибка локализации.";

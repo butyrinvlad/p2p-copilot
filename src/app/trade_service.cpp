@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "p2p/app/journal_validation.hpp"
 #include "p2p/domain/trade.hpp"
 
 namespace p2p::app {
@@ -24,56 +25,10 @@ using domain::Percent;
 using domain::Rounding;
 using domain::Trade;
 using domain::Wide;
-
-constexpr std::string_view kRouteArrow = "\xE2\x86\x92";  // →
-
-bool is_lower_code_char(char symbol) {
-  return (symbol >= 'a' && symbol <= 'z') || (symbol >= '0' && symbol <= '9') || symbol == '_';
-}
-
-bool is_upper_alnum(char symbol) {
-  return (symbol >= 'A' && symbol <= 'Z') || (symbol >= '0' && symbol <= '9');
-}
-
-bool valid_platform_code(std::string_view code) {
-  if (code.empty() || code.size() > 32) return false;
-  for (const char symbol : code) {
-    if (!is_lower_code_char(symbol)) return false;
-  }
-  return true;
-}
-
-// Простой код площадки ИЛИ маршрут "buy→sell" (две площадки, до 65 байт).
-bool valid_platform(std::string_view code) {
-  const auto arrow = code.find(kRouteArrow);
-  if (arrow == std::string_view::npos) return valid_platform_code(code);
-  if (code.find(kRouteArrow, arrow + kRouteArrow.size()) != std::string_view::npos) return false;
-  return valid_platform_code(code.substr(0, arrow)) &&
-         valid_platform_code(code.substr(arrow + kRouteArrow.size()));
-}
-
-std::string normalize_upper(std::string text) {
-  for (char& symbol : text) {
-    symbol = static_cast<char>(std::toupper(static_cast<unsigned char>(symbol)));
-  }
-  return text;
-}
-
-bool valid_asset(std::string_view code) {
-  if (code.size() < 2 || code.size() > 16) return false;
-  for (const char symbol : code) {
-    if (!is_upper_alnum(symbol)) return false;
-  }
-  return true;
-}
-
-bool valid_payment_code(std::string_view code) {
-  if (code.empty() || code.size() > 16) return false;
-  for (const char symbol : code) {
-    if (!is_lower_code_char(symbol)) return false;
-  }
-  return true;
-}
+using journal_validation::normalize_upper;
+using journal_validation::valid_asset;
+using journal_validation::valid_payment_code;
+using journal_validation::valid_platform;
 
 std::string csv_escape(std::string_view value) {
   bool needs_quotes = false;
@@ -128,6 +83,15 @@ TradeService::TradeService(domain::ITradeRepository& repo, domain::IUserReposito
       users_(users),
       consents_(consents),
       disclaimer_sha256_(std::move(disclaimer_sha256)) {}
+
+TradeServiceStatus TradeService::check_consent(const ExternalUserId& actor) {
+  const auto user = users_.find_by_external_id(actor);
+  if (!user) return TradeServiceStatus::consent_required;
+  if (!consents_.has_consent(actor, ConsentDocument::risk_disclaimer, disclaimer_sha256_)) {
+    return TradeServiceStatus::consent_required;
+  }
+  return TradeServiceStatus::ok;
+}
 
 TradeAddResult TradeService::add(const ExternalUserId& actor, const TradeInput& input) {
   const auto user = users_.find_by_external_id(actor);

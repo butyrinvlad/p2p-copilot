@@ -15,11 +15,14 @@
 #include "p2p/adapters/storage/postgres_blacklist.hpp"
 #include "p2p/adapters/storage/postgres_offers.hpp"
 #include "p2p/adapters/storage/postgres_store.hpp"
+#include "p2p/adapters/storage/postgres_trades.hpp"
 #include "p2p/adapters/telegram/tg_bot.hpp"
 #include "p2p/app/blacklist_service.hpp"
 #include "p2p/app/disclaimer.hpp"
+#include "p2p/app/journal_fsm.hpp"
 #include "p2p/app/risk_service.hpp"
 #include "p2p/app/scan_service.hpp"
+#include "p2p/app/trade_service.hpp"
 #include "p2p/app/update_router.hpp"
 #include "p2p/infra/app_services.hpp"
 #include "p2p/infra/build_info.hpp"
@@ -63,6 +66,8 @@ int main() {
                                                       config.db_pool_size};
     adapters::storage::PostgresBlacklistRepository blacklist_repo{config.database_url.get(),
                                                                   config.db_pool_size};
+    adapters::storage::PostgresTradeRepository trade_repo{config.database_url.get(),
+                                                          config.db_pool_size};
     adapters::scanners::MockProvider provider{
         adapters::scanners::MockProviderOptions{"mock", config.mock_provider_seed}};
     infra::MemoryUpdateDedup dedup;
@@ -75,9 +80,11 @@ int main() {
     app::BlacklistService blacklist_service{blacklist_repo, store, store, hasher,
                                             disclaimer_sha256};
     app::RiskService risk_service{offers, blacklist_repo, hasher};
+    app::TradeService trade_service{trade_repo, store, store, hasher, disclaimer_sha256};
+    app::JournalFsm journal_fsm;
     app::ScanService scans{provider, offers, config.mock_provider_enabled, app::ScanSettings{}};
     app::UpdateRouter router{store, store, dedup, hasher, log_sink, &scans, &risk_service,
-                             &blacklist_service};
+                             &blacklist_service, &trade_service, &journal_fsm, &offers};
     infra::ThreadPool workers{config.worker_threads};
 
     std::vector<adapters::http::HealthProbe> probes;

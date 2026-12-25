@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
+#include <cstdio>
 #include <exception>
 #include <initializer_list>
 #include <optional>
@@ -13,9 +15,12 @@
 
 #include "p2p/app/blacklist_service.hpp"
 #include "p2p/app/callbacks.hpp"
+#include "p2p/app/journal_fsm.hpp"
+#include "p2p/app/journal_validation.hpp"
 #include "p2p/app/risk_service.hpp"
 #include "p2p/app/scan_service.hpp"
 #include "p2p/app/texts.hpp"
+#include "p2p/app/trade_service.hpp"
 
 namespace p2p::app {
 namespace {
@@ -116,7 +121,8 @@ std::string reason_or_dash(const std::optional<std::string>& reason) {
 
 // Числовые строки собираются здесь; фиксированные фразы — в texts (ADR-008).
 OutgoingMessage make_spread_message(std::int64_t chat_id, const SpreadResult& result,
-                                    RiskService* risk_service) {
+                                    RiskService* risk_service, TradeService* trade_service,
+                                    JournalFsm* journal_fsm, domain::IOfferRepository* offers) {
   const auto& profit = result.profit;
 
   // Риск по каждой ноге отдельно (ADR-014): показываем строку, только если
@@ -167,7 +173,21 @@ OutgoingMessage make_spread_message(std::int64_t chat_id, const SpreadResult& re
 
   text << tr(TextKey::scan_disclaimer);
 
-  return make_message(chat_id, text.str());
+  OutgoingMessage message = make_message(chat_id, text.str());
+
+  // «В журнал» — только когда журнал и FSM подключены и есть каталог ставок.
+  if (trade_service != nullptr && journal_fsm != nullptr && offers != nullptr &&
+      result.buy.id > 0 && result.sell.id > 0) {
+    try {
+      message.keyboard.push_back({InlineButton{std::string{tr(TextKey::journal_btn_add)},
+                                               make_journal_add_callback(result.buy.id,
+                                                                         result.sell.id)}});
+    } catch (const std::exception&) {
+      // id не проходят контракт callback_data — кнопка не создаётся.
+    }
+  }
+
+  return message;
 }
 
 constexpr std::size_t kMaxFilterButtons = 6;
@@ -242,18 +262,165 @@ void append_scan_keyboard(OutgoingMessage& message, const ScanResult& result,
   }
 }
 
+// ---------- журнал сделок (этап 4b) ----------
+
+std::string format_time_utc_short(std::chrono::system_clock::time_point tp) {
+  const auto seconds = std::chrono::floor<std::chrono::seconds>(tp);
+  const auto day = std::chrono::floor<std::chrono::days>(seconds);
+  const std::chrono::year_month_day ymd{day};
+  const std::chrono::hh_mm_ss hms{seconds - day};
+
+  char buffer[32];
+  std::snprintf(buffer, sizeof(buffer), "%04d-%02u-%02u %02d:%02d UTC",
+                static_cast<int>(ymd.year()), static_cast<unsigned>(ymd.month()),
+                static_cast<unsigned>(ymd.day()), static_cast<int>(hms.hours().count()),
+                static_cast<int>(hms.minutes().count()));
+  return buffer;
+}
+
+std::string format_date_utc(std::chrono::system_clock::time_point tp) {
+  const auto day = std::chrono::floor<std::chrono::days>(tp);
+  const std::chrono::year_month_day ymd{day};
+
+  char buffer[16];
+  std::snprintf(buffer, sizeof(buffer), "%04d-%02u-%02u", static_cast<int>(ymd.year()),
+                static_cast<unsigned>(ymd.month()), static_cast<unsigned>(ymd.day()));
+  return buffer;
+}
+
+std::optional<domain::DynamicMoney> parse_money(std::string_view text, std::string_view currency) {
+  try {
+    return domain::DynamicMoney::parse(text, currency);
+  } catch (const domain::NumericError&) {
+    return std::nullopt;
+  }
+}
+
+std::string period_label(Period period) {
+  switch (period) {
+    case Period::today:
+      return std::string{tr(TextKey::journal_btn_period_today)};
+    case Period::week:
+      return std::string{tr(TextKey::journal_btn_period_week)};
+    case Period::month:
+      return std::string{tr(TextKey::journal_btn_period_month)};
+    case Period::all:
+      return std::string{tr(TextKey::journal_btn_period_all)};
+  }
+  return {};
+}
+
+std::string text_or_dash(const std::optional<std::string>& value) {
+  return value ? escape_html(*value) : std::string{"—"};
+}
+
+std::vector<std::vector<InlineButton>> make_period_keyboard(Period active, bool stats_mode) {
+  const Period periods[] = {Period::today, Period::week, Period::month, Period::all};
+  const TextKey labels[] = {TextKey::journal_btn_period_today, TextKey::journal_btn_period_week,
+                            TextKey::journal_btn_period_month, TextKey::journal_btn_period_all};
+
+  std::vector<InlineButton> row;
+  row.reserve(4);
+  for (std::size_t index = 0; index < 4; ++index) {
+    const Period period = periods[index];
+    const std::string callback = stats_mode ? make_journal_stats_callback(period)
+                                            : make_journal_list_callback(period, 0);
+    row.push_back(InlineButton{filter_button_text(tr(labels[index]), period == active), callback});
+  }
+  return {std::move(row)};
+}
+
+std::vector<std::vector<InlineButton>> make_payment_method_keyboard(const JournalDraft& draft) {
+  std::vector<InlineButton> row;
+  if (draft.payment_method_code) {
+    row.push_back(InlineButton{std::string{tr(TextKey::journal_btn_keep)},
+                               make_journal_step_callback(JournalStepAction::keep)});
+  }
+  row.push_back(InlineButton{std::string{tr(TextKey::journal_btn_skip)},
+                             make_journal_step_callback(JournalStepAction::skip)});
+  return {std::move(row)};
+}
+
+std::vector<std::vector<InlineButton>> make_notes_keyboard() {
+  return {{InlineButton{std::string{tr(TextKey::journal_btn_skip)},
+                        make_journal_step_callback(JournalStepAction::skip)}}};
+}
+
+std::vector<std::vector<InlineButton>> make_confirm_keyboard() {
+  std::vector<InlineButton> row;
+  row.push_back(InlineButton{std::string{tr(TextKey::journal_confirm_yes)},
+                             make_journal_confirm_callback(JournalConfirmAction::yes)});
+  row.push_back(InlineButton{std::string{tr(TextKey::journal_confirm_no)},
+                             make_journal_confirm_callback(JournalConfirmAction::no)});
+  return {std::move(row)};
+}
+
+std::string confirm_summary(const JournalDraft& draft) {
+  return format_text(TextKey::journal_add_confirm_line,
+                     {draft.platform_code,
+                      draft.asset,
+                      draft.fiat,
+                      draft.buy_price.to_string(2),
+                      draft.fiat,
+                      draft.sell_price.to_string(2),
+                      draft.fiat,
+                      draft.volume.to_string(2),
+                      draft.asset,
+                      draft.fees.to_string(2),
+                      draft.fiat,
+                      text_or_dash(draft.payment_method_code),
+                      text_or_dash(draft.notes)});
+}
+
+OutgoingMessage make_confirm_message(std::int64_t chat_id, const JournalDraft& draft) {
+  OutgoingMessage message =
+      make_message(chat_id, confirm_summary(draft) + "\n\n" + std::string{tr(TextKey::journal_add_ask_confirm)});
+  message.keyboard = make_confirm_keyboard();
+  return message;
+}
+
+std::vector<std::vector<InlineButton>> make_journal_list_keyboard(Period period, std::size_t page,
+                                                                  std::size_t total) {
+  std::vector<std::vector<InlineButton>> keyboard = make_period_keyboard(period, false);
+
+  const std::size_t pages =
+      std::max<std::size_t>(1, (total + TradeListResult::kPageSize - 1) / TradeListResult::kPageSize);
+  std::vector<InlineButton> navigation;
+  if (page > 0) {
+    navigation.push_back(InlineButton{std::string{tr(TextKey::journal_btn_prev)},
+                                      make_journal_list_callback(period, page - 1)});
+  }
+  if (pages > 0 && page < pages - 1) {
+    navigation.push_back(InlineButton{std::string{tr(TextKey::journal_btn_next)},
+                                      make_journal_list_callback(period, page + 1)});
+  }
+  if (!navigation.empty()) keyboard.push_back(std::move(navigation));
+
+  std::vector<InlineButton> actions;
+  actions.push_back(InlineButton{std::string{tr(TextKey::journal_btn_export)},
+                                 make_journal_export_callback()});
+  actions.push_back(InlineButton{std::string{tr(TextKey::journal_btn_stats)},
+                                 make_journal_stats_callback(period)});
+  keyboard.push_back(std::move(actions));
+  return keyboard;
+}
+
 }  // namespace
 
 UpdateRouter::UpdateRouter(domain::IUserRepository& users, domain::IConsentRepository& consents,
                            IUpdateDedup& dedup, IHasher& hasher, ILogSink& log, ScanService* scans,
-                           RiskService* risk_service, BlacklistService* blacklist_service)
+                           RiskService* risk_service, BlacklistService* blacklist_service,
+                           TradeService* trade_service, JournalFsm* journal_fsm,
+                           domain::IOfferRepository* offers)
     : UpdateRouter(users, consents, dedup, hasher, log, current_disclaimer(), scans,
-                   risk_service, blacklist_service) {}
+                   risk_service, blacklist_service, trade_service, journal_fsm, offers) {}
 
 UpdateRouter::UpdateRouter(domain::IUserRepository& users, domain::IConsentRepository& consents,
                            IUpdateDedup& dedup, IHasher& hasher, ILogSink& log,
                            DisclaimerDocument disclaimer, ScanService* scans,
-                           RiskService* risk_service, BlacklistService* blacklist_service)
+                           RiskService* risk_service, BlacklistService* blacklist_service,
+                           TradeService* trade_service, JournalFsm* journal_fsm,
+                           domain::IOfferRepository* offers)
     : users_(users),
       consents_(consents),
       dedup_(dedup),
@@ -262,7 +429,10 @@ UpdateRouter::UpdateRouter(domain::IUserRepository& users, domain::IConsentRepos
       consent_version_{std::string{disclaimer_.version}, hasher.sha256(disclaimer_.text)},
       scans_(scans),
       risk_service_(risk_service),
-      blacklist_service_(blacklist_service) {
+      blacklist_service_(blacklist_service),
+      trade_service_(trade_service),
+      journal_fsm_(journal_fsm),
+      offers_(offers) {
   if (consent_version_.sha256.size() < kConsentTokenLength) {
     throw std::logic_error("consent hash is too short for a callback token");
   }
@@ -275,7 +445,16 @@ std::vector<OutgoingMessage> UpdateRouter::handle(const IncomingUpdate& update) 
   }
 
   try {
-    return update.is_callback ? handle_callback(update) : handle_command(update);
+    if (update.is_callback) return handle_callback(update);
+    if (!update.command.empty()) return handle_command(update);
+
+    // Обычный текст: единственный потребитель — активный черновик /journal add.
+    // Без черновика молчим (как и раньше, когда адаптер не пропускал свободный текст).
+    if (!update.text.empty() && journal_fsm_ != nullptr) {
+      const auto draft = journal_fsm_->get(update.user_id);
+      if (draft) return {handle_journal_fsm_input(update, *draft)};
+    }
+    return {};
   } catch (const std::exception& error) {
     // Важно: при ошибке БД дисклеймер не показываем повторно, иначе «сбой» выглядит
     // как «пользователь не давал согласия». Честнее сказать про недоступность сервиса.
@@ -289,6 +468,7 @@ std::vector<OutgoingMessage> UpdateRouter::handle_command(const IncomingUpdate& 
   if (update.command == "/scan") return handle_scan(update);
   if (update.command == "/risk") return handle_risk(update);
   if (update.command == "/blacklist") return handle_blacklist(update);
+  if (update.command == "/journal") return handle_journal(update);
   if (update.command == "/admin") return handle_admin(update);
   if (update.command == "/help") {
     return {make_message(update.chat_id, tr(TextKey::help))};
@@ -414,7 +594,8 @@ std::vector<OutgoingMessage> UpdateRouter::handle_spread(const IncomingUpdate& u
       break;
   }
 
-  return {make_spread_message(update.chat_id, result, risk_service_)};
+  return {make_spread_message(update.chat_id, result, risk_service_, trade_service_,
+                              journal_fsm_, offers_)};
 }
 
 std::vector<OutgoingMessage> UpdateRouter::handle_risk(const IncomingUpdate& update) {
@@ -663,6 +844,472 @@ std::vector<OutgoingMessage> UpdateRouter::handle_admin(const IncomingUpdate& up
   return {make_message(chat_id, tr(TextKey::admin_bl_usage))};
 }
 
+std::vector<OutgoingMessage> UpdateRouter::handle_journal(const IncomingUpdate& update) {
+  const std::int64_t chat_id = update.chat_id;
+  const auto& args = update.args;
+
+  if (args.empty()) return {make_message(chat_id, tr(TextKey::journal_usage))};
+
+  const auto& sub = args.front();
+
+  if (sub == "add") {
+    if (trade_service_ == nullptr || journal_fsm_ == nullptr) {
+      return {make_message(chat_id, tr(TextKey::journal_unavailable))};
+    }
+    if (trade_service_->check_consent(update.user_id) != TradeServiceStatus::ok) {
+      return {make_message(chat_id, tr(TextKey::journal_add_consent_required))};
+    }
+    (void)journal_fsm_->start(update.user_id);
+    return {make_message(chat_id, tr(TextKey::journal_add_ask_platform))};
+  }
+
+  if (sub == "list") {
+    if (trade_service_ == nullptr) {
+      return {make_message(chat_id, tr(TextKey::journal_unavailable))};
+    }
+    Period period = Period::month;
+    if (args.size() >= 2) {
+      const auto parsed = parse_period(args[1]);
+      if (!parsed) return {make_message(chat_id, tr(TextKey::journal_usage))};
+      period = *parsed;
+    }
+    return {render_journal_list(update, period, 0)};
+  }
+
+  if (sub == "stats") {
+    if (trade_service_ == nullptr) {
+      return {make_message(chat_id, tr(TextKey::journal_unavailable))};
+    }
+    Period period = Period::month;
+    if (args.size() >= 2) {
+      const auto parsed = parse_period(args[1]);
+      if (!parsed) return {make_message(chat_id, tr(TextKey::journal_usage))};
+      period = *parsed;
+    }
+    return {render_journal_stats(update, period)};
+  }
+
+  if (sub == "export") {
+    if (trade_service_ == nullptr) {
+      return {make_message(chat_id, tr(TextKey::journal_unavailable))};
+    }
+    return {render_journal_export(update)};
+  }
+
+  return {make_message(chat_id, tr(TextKey::journal_usage))};
+}
+
+OutgoingMessage UpdateRouter::handle_journal_fsm_input(const IncomingUpdate& update,
+                                                       const JournalDraft& draft) {
+  const std::int64_t chat_id = update.chat_id;
+  const std::string& text = update.text;
+  JournalDraft next = draft;
+
+  auto fail = [&](TextKey key) { return make_message(chat_id, tr(key)); };
+
+  auto store_and_ask = [&](JournalStep step, TextKey key) -> OutgoingMessage {
+    next.step = step;
+    if (!journal_fsm_->put(update.user_id, next)) {
+      return make_message(chat_id, tr(TextKey::journal_add_expired));
+    }
+    return make_message(chat_id, tr(key));
+  };
+
+  auto store_and_ask_text = [&](JournalStep step, std::string prompt) -> OutgoingMessage {
+    next.step = step;
+    if (!journal_fsm_->put(update.user_id, next)) {
+      return make_message(chat_id, tr(TextKey::journal_add_expired));
+    }
+    return make_message(chat_id, std::move(prompt));
+  };
+
+  switch (draft.step) {
+    case JournalStep::platform: {
+      if (!journal_validation::valid_platform(text)) {
+        return fail(TextKey::journal_add_invalid_platform);
+      }
+      next.platform_code = text;
+      return store_and_ask(JournalStep::asset, TextKey::journal_add_ask_asset);
+    }
+
+    case JournalStep::asset: {
+      const std::string code = journal_validation::normalize_upper(text);
+      if (!journal_validation::valid_asset(code)) {
+        return fail(TextKey::journal_add_invalid_asset);
+      }
+      next.asset = code;
+      return store_and_ask(JournalStep::fiat, TextKey::journal_add_ask_fiat);
+    }
+
+    case JournalStep::fiat: {
+      const std::string code = journal_validation::normalize_upper(text);
+      if (!journal_validation::valid_asset(code)) {
+        return fail(TextKey::journal_add_invalid_fiat);
+      }
+      next.fiat = code;
+      return store_and_ask_text(
+          JournalStep::buy_price,
+          format_text(TextKey::journal_add_ask_buy_price, {next.fiat}));
+    }
+
+    case JournalStep::buy_price: {
+      const auto money = parse_money(text, draft.fiat);
+      if (!money || money->minor() <= 0) return fail(TextKey::journal_add_invalid_price);
+      next.buy_price = *money;
+      return store_and_ask_text(
+          JournalStep::sell_price,
+          format_text(TextKey::journal_add_ask_sell_price, {next.fiat}));
+    }
+
+    case JournalStep::sell_price: {
+      const auto money = parse_money(text, draft.fiat);
+      if (!money || money->minor() <= 0) return fail(TextKey::journal_add_invalid_price);
+      next.sell_price = *money;
+      return store_and_ask_text(
+          JournalStep::volume,
+          format_text(TextKey::journal_add_ask_volume, {next.asset}));
+    }
+
+    case JournalStep::volume: {
+      const auto money = parse_money(text, draft.asset);
+      if (!money || money->minor() <= 0) return fail(TextKey::journal_add_invalid_volume);
+      next.volume = *money;
+      return store_and_ask_text(
+          JournalStep::fees, format_text(TextKey::journal_add_ask_fees, {next.fiat}));
+    }
+
+    case JournalStep::fees: {
+      const auto money = parse_money(text, draft.fiat);
+      if (!money || money->minor() < 0) return fail(TextKey::journal_add_invalid_fees);
+      next.fees = *money;
+      next.step = JournalStep::payment_method;
+      if (!journal_fsm_->put(update.user_id, next)) {
+        return make_message(chat_id, tr(TextKey::journal_add_expired));
+      }
+      std::string prompt{tr(TextKey::journal_add_ask_payment_method)};
+      if (next.payment_method_code) {
+        prompt += "\n" +
+                  format_text(TextKey::journal_add_payment_prefilled, {*next.payment_method_code});
+      }
+      OutgoingMessage message = make_message(chat_id, prompt);
+      message.keyboard = make_payment_method_keyboard(next);
+      return message;
+    }
+
+    case JournalStep::payment_method: {
+      if (!journal_validation::valid_payment_code(text)) {
+        return fail(TextKey::journal_add_invalid_payment_method);
+      }
+      next.payment_method_code = text;
+      next.step = JournalStep::notes;
+      if (!journal_fsm_->put(update.user_id, next)) {
+        return make_message(chat_id, tr(TextKey::journal_add_expired));
+      }
+      OutgoingMessage message = make_message(chat_id, tr(TextKey::journal_add_ask_notes));
+      message.keyboard = make_notes_keyboard();
+      return message;
+    }
+
+    case JournalStep::notes: {
+      if (text.size() > 500) return fail(TextKey::journal_add_invalid_notes);
+      next.notes = text;
+      next.step = JournalStep::confirm;
+      if (!journal_fsm_->put(update.user_id, next)) {
+        return make_message(chat_id, tr(TextKey::journal_add_expired));
+      }
+      return make_confirm_message(chat_id, next);
+    }
+
+    case JournalStep::confirm:
+      return make_confirm_message(chat_id, draft);
+
+    case JournalStep::idle:
+      return make_message(chat_id, tr(TextKey::journal_usage));
+  }
+
+  return make_message(chat_id, tr(TextKey::journal_usage));
+}
+
+std::vector<OutgoingMessage> UpdateRouter::handle_journal_callback(
+    const IncomingUpdate& update) {
+  const std::int64_t chat_id = update.chat_id;
+  const domain::ExternalUserId actor = update.user_id;
+  const std::string& data = update.callback_data;
+
+  if (const auto callback = parse_journal_add_callback(data)) {
+    if (trade_service_ == nullptr || journal_fsm_ == nullptr || offers_ == nullptr) {
+      return {make_message(chat_id, tr(TextKey::journal_unavailable))};
+    }
+    if (trade_service_->check_consent(actor) != TradeServiceStatus::ok) {
+      return {make_message(chat_id, tr(TextKey::journal_add_consent_required))};
+    }
+
+    const auto buy = offers_->find_by_id(callback->buy_id);
+    const auto sell = offers_->find_by_id(callback->sell_id);
+    if (!buy || !sell) {
+      return {make_message(chat_id, tr(TextKey::journal_add_spread_stale))};
+    }
+    if (buy->side != domain::OfferSide::buy || sell->side != domain::OfferSide::sell) {
+      return {make_message(chat_id, tr(TextKey::journal_add_spread_not_a_pair))};
+    }
+
+    // P2POffer в MVP всегда USDT/RUB (asset/fiat в нём не хранятся).
+    constexpr std::string_view kAsset = "USDT";
+    constexpr std::string_view kFiat = "RUB";
+
+    JournalDraft prefilled;
+    prefilled.platform_code =
+        buy->platform_code == sell->platform_code
+            ? buy->platform_code
+            : buy->platform_code + std::string{journal_validation::kRouteArrow} +
+                  sell->platform_code;
+    prefilled.asset = std::string{kAsset};
+    prefilled.fiat = std::string{kFiat};
+    prefilled.buy_price = domain::DynamicMoney::from_minor(buy->price.minor(), std::string{kFiat});
+    prefilled.sell_price =
+        domain::DynamicMoney::from_minor(sell->price.minor(), std::string{kFiat});
+    prefilled.volume = domain::DynamicMoney::from_minor(0, std::string{kAsset});
+    prefilled.fees = domain::DynamicMoney::from_minor(0, std::string{kFiat});
+    if (!buy->payment_method.empty()) prefilled.payment_method_code = buy->payment_method;
+
+    (void)journal_fsm_->start_from_spread(actor, callback->buy_id, callback->sell_id, prefilled);
+    return {make_message(chat_id, tr(TextKey::journal_add_ask_volume))};
+  }
+
+  if (const auto callback = parse_journal_list_callback(data)) {
+    return {render_journal_list(update, callback->period, callback->page)};
+  }
+
+  if (const auto period = parse_journal_stats_callback(data)) {
+    return {render_journal_stats(update, *period)};
+  }
+
+  if (parse_journal_export_callback(data)) {
+    return {render_journal_export(update)};
+  }
+
+  if (const auto action = parse_journal_confirm_callback(data)) {
+    if (journal_fsm_ == nullptr || trade_service_ == nullptr) {
+      return {make_message(chat_id, tr(TextKey::journal_unavailable))};
+    }
+    const auto draft = journal_fsm_->get(actor);
+    if (!draft || draft->step != JournalStep::confirm) {
+      return {make_message(chat_id, tr(TextKey::journal_add_expired))};
+    }
+
+    if (*action == JournalConfirmAction::yes) {
+      TradeInput input;
+      input.platform_code = draft->platform_code;
+      input.asset = draft->asset;
+      input.fiat = draft->fiat;
+      input.buy_price = draft->buy_price;
+      input.sell_price = draft->sell_price;
+      input.volume = draft->volume;
+      input.fees = draft->fees;
+      input.payment_method_code = draft->payment_method_code;
+      input.notes = draft->notes;
+
+      const auto result = trade_service_->add(actor, input);
+      journal_fsm_->clear(actor);
+
+      switch (result.status) {
+        case TradeServiceStatus::ok:
+          return {make_message(chat_id, format_text(TextKey::journal_add_saved,
+                                                    {std::to_string(result.id.value_or(0))}))};
+        case TradeServiceStatus::consent_required:
+          return {make_message(chat_id, tr(TextKey::journal_add_consent_required))};
+        case TradeServiceStatus::invalid:
+        case TradeServiceStatus::forbidden:
+        case TradeServiceStatus::not_found:
+          break;
+      }
+      return {make_message(chat_id, tr(TextKey::journal_add_failed))};
+    }
+
+    journal_fsm_->clear(actor);
+    return {make_message(chat_id, tr(TextKey::journal_cancel_done))};
+  }
+
+  if (const auto action = parse_journal_step_callback(data)) {
+    if (journal_fsm_ == nullptr) {
+      return {make_message(chat_id, tr(TextKey::journal_unavailable))};
+    }
+    const auto draft = journal_fsm_->get(actor);
+    if (!draft) return {make_message(chat_id, tr(TextKey::journal_add_expired))};
+
+    JournalDraft next = *draft;
+    if (next.step == JournalStep::payment_method) {
+      if (*action == JournalStepAction::skip) next.payment_method_code = std::nullopt;
+      next.step = JournalStep::notes;
+      if (!journal_fsm_->put(actor, next)) {
+        return {make_message(chat_id, tr(TextKey::journal_add_expired))};
+      }
+      OutgoingMessage message = make_message(chat_id, tr(TextKey::journal_add_ask_notes));
+      message.keyboard = make_notes_keyboard();
+      return {std::move(message)};
+    }
+    if (next.step == JournalStep::notes) {
+      next.notes = std::nullopt;
+      next.step = JournalStep::confirm;
+      if (!journal_fsm_->put(actor, next)) {
+        return {make_message(chat_id, tr(TextKey::journal_add_expired))};
+      }
+      return {make_confirm_message(chat_id, next)};
+    }
+    return {make_message(chat_id, tr(TextKey::journal_usage))};
+  }
+
+  return {make_message(chat_id, tr(TextKey::journal_usage))};
+}
+
+OutgoingMessage UpdateRouter::render_journal_list(const IncomingUpdate& update, Period period,
+                                                  std::size_t page) {
+  const std::int64_t chat_id = update.chat_id;
+  if (trade_service_ == nullptr) {
+    return make_message(chat_id, tr(TextKey::journal_unavailable));
+  }
+
+  const auto result = trade_service_->list(update.user_id, period, page);
+  if (result.status == TradeServiceStatus::forbidden) {
+    OutgoingMessage message = make_message(chat_id, tr(TextKey::journal_list_empty));
+    message.keyboard = make_period_keyboard(period, false);
+    return message;
+  }
+  if (result.status != TradeServiceStatus::ok) {
+    return make_message(chat_id, tr(TextKey::journal_unavailable));
+  }
+  if (result.total == 0) {
+    OutgoingMessage message = make_message(chat_id, tr(TextKey::journal_list_empty));
+    message.keyboard = make_period_keyboard(period, false);
+    return message;
+  }
+
+  std::ostringstream text;
+  text << format_text(TextKey::journal_list_header, {period_label(period)});
+  for (const auto& trade : result.items) {
+    text << '\n'
+         << format_text(TextKey::journal_list_item,
+                        {std::to_string(trade.id), format_time_utc_short(trade.created_at),
+                         trade.platform_code, trade.asset, trade.fiat,
+                         trade.net_profit.to_string(2), trade.net_profit_pct.to_string(1)});
+  }
+
+  const std::size_t pages =
+      std::max<std::size_t>(1, (result.total + TradeListResult::kPageSize - 1) /
+                                   TradeListResult::kPageSize);
+  text << "\n\n"
+       << format_text(TextKey::journal_list_page_info,
+                      {std::to_string(page + 1), std::to_string(pages),
+                       std::to_string(result.total)});
+
+  OutgoingMessage message = make_message(chat_id, text.str());
+  message.keyboard = make_journal_list_keyboard(period, page, result.total);
+  return message;
+}
+
+OutgoingMessage UpdateRouter::render_journal_stats(const IncomingUpdate& update, Period period) {
+  const std::int64_t chat_id = update.chat_id;
+  if (trade_service_ == nullptr) {
+    return make_message(chat_id, tr(TextKey::journal_unavailable));
+  }
+
+  const auto result = trade_service_->stats(update.user_id, period);
+  if (result.status == TradeServiceStatus::forbidden) {
+    OutgoingMessage message = make_message(chat_id, tr(TextKey::journal_stats_empty));
+    message.keyboard = make_period_keyboard(period, true);
+    return message;
+  }
+  if (result.status != TradeServiceStatus::ok) {
+    return make_message(chat_id, tr(TextKey::journal_unavailable));
+  }
+  if (result.per_currency.empty()) {
+    OutgoingMessage message = make_message(chat_id, tr(TextKey::journal_stats_empty));
+    message.keyboard = make_period_keyboard(period, true);
+    return message;
+  }
+
+  std::ostringstream text;
+  text << format_text(TextKey::journal_stats_header, {period_label(period)});
+
+  for (const auto& stat : result.per_currency) {
+    text << "\n\n"
+         << format_text(TextKey::journal_stats_line,
+                        {stat.total_net_profit.to_string(2), stat.fiat,
+                         std::to_string(stat.count), stat.avg_net_profit_pct.to_string(2)});
+
+    if (!stat.top_worst.empty()) {
+      text << '\n' << tr(TextKey::journal_stats_top_worst);
+      for (const auto& trade : stat.top_worst) {
+        text << "\n  "
+             << format_text(TextKey::journal_stats_top_item,
+                            {std::to_string(trade.id), trade.net_profit.to_string(2),
+                             trade.fiat});
+      }
+    }
+    if (!stat.top_best.empty()) {
+      text << '\n' << tr(TextKey::journal_stats_top_best);
+      for (const auto& trade : stat.top_best) {
+        text << "\n  "
+             << format_text(TextKey::journal_stats_top_item,
+                            {std::to_string(trade.id), trade.net_profit.to_string(2),
+                             trade.fiat});
+      }
+    }
+    if (!stat.by_platform.empty()) {
+      text << '\n' << tr(TextKey::journal_stats_by_platform);
+      for (const auto& item : stat.by_platform) {
+        text << "\n  "
+             << format_text(TextKey::journal_stats_platform_item,
+                            {item.platform_code, std::to_string(item.count),
+                             item.sum_net_profit.to_string(2), stat.fiat});
+      }
+    }
+    if (!stat.by_method.empty()) {
+      text << '\n' << tr(TextKey::journal_stats_by_method);
+      for (const auto& item : stat.by_method) {
+        text << "\n  "
+             << format_text(TextKey::journal_stats_method_item,
+                            {item.payment_method_code, std::to_string(item.count),
+                             item.sum_net_profit.to_string(2), stat.fiat});
+      }
+    }
+  }
+
+  OutgoingMessage message = make_message(chat_id, text.str());
+  message.keyboard = make_period_keyboard(period, true);
+  return message;
+}
+
+OutgoingMessage UpdateRouter::render_journal_export(const IncomingUpdate& update) {
+  const std::int64_t chat_id = update.chat_id;
+  if (trade_service_ == nullptr) {
+    return make_message(chat_id, tr(TextKey::journal_unavailable));
+  }
+
+  const auto result = trade_service_->export_csv(update.user_id);
+  if (result.status == TradeServiceStatus::forbidden) {
+    return make_message(chat_id, tr(TextKey::journal_export_empty));
+  }
+  if (result.status != TradeServiceStatus::ok) {
+    return make_message(chat_id, tr(TextKey::journal_unavailable));
+  }
+  if (result.rows == 0) {
+    return make_message(chat_id, tr(TextKey::journal_export_empty));
+  }
+
+  Attachment attachment;
+  attachment.filename = "journal-" + format_date_utc(std::chrono::system_clock::now()) + ".csv";
+  attachment.mime = "text/csv";
+  attachment.data = result.csv;
+
+  OutgoingMessage message =
+      make_message(chat_id, format_text(TextKey::journal_export_caption,
+                                        {std::to_string(result.rows)}));
+  if (result.warning) message.text += "\n" + std::string{tr(TextKey::journal_export_warning)};
+  message.attachment = std::move(attachment);
+  return message;
+}
+
 std::vector<OutgoingMessage> UpdateRouter::handle_callback(const IncomingUpdate& update) {
   if (update.callback_data == kDeclineData) {
     // Согласие не даём, в БД ничего не пишем. Бот не инициирует сообщения до согласия.
@@ -677,6 +1324,11 @@ std::vector<OutgoingMessage> UpdateRouter::handle_callback(const IncomingUpdate&
   // Фильтры /scan (scan:all, scan:pm:<code>) — тоже read-only.
   if (update.callback_data.rfind(kScanPrefix, 0) == 0) {
     return handle_scan_callback(update);
+  }
+
+  // Журнал сделок: journal:list/stats/export/add/confirm/skip/keep.
+  if (update.callback_data.rfind("journal:", 0) == 0) {
+    return handle_journal_callback(update);
   }
 
   if (update.callback_data.rfind(kAcceptPrefix, 0) != 0) {

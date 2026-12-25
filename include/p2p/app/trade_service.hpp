@@ -93,6 +93,10 @@ class TradeService {
   TradeService(const TradeService&) = delete;
   TradeService& operator=(const TradeService&) = delete;
 
+  // Проверка согласия до старта FSM / добавления: ok, если пользователь есть и согласие
+  // с текущим дисклеймером зафиксировано; иначе consent_required.
+  [[nodiscard]] TradeServiceStatus check_consent(const domain::ExternalUserId& actor);
+
   [[nodiscard]] TradeAddResult add(const domain::ExternalUserId& actor, const TradeInput& input);
   [[nodiscard]] TradeListResult list(const domain::ExternalUserId& actor, Period period,
                                      std::size_t page);
