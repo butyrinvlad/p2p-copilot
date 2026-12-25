@@ -51,9 +51,14 @@ std::string_view tr(TextKey key) noexcept {
     case TextKey::help:
       return "/start — начало работы и дисклеймер\n"
              "/help — эта справка\n"
+             "/scan [код оплаты] — лучшие связки по текущему снимку\n"
+             "/risk <offer_id> — риск-скор ставки\n"
+             "/blacklist add <код> [причина] | list | remove <id> — чёрный список\n"
+             "/journal add | list [period] | stats [period] | export — журнал сделок\n"
+             "/alerts set | list | off [id] | remove <id> — правила алертов\n"
+             "/admin blacklist pending | approve <id> | reject <id> — модерация\n"
              "\n"
-             "Команды аналитики (/rates, /calc, /risk, /journal, /stats, /alerts) появятся "
-             "в следующих версиях.";
+             "Периоды: today | week | month | all (UTC, по умолчанию month).";
 
     case TextKey::unknown_command:
       return "Не знаю такую команду. /help — список доступных.";
@@ -61,10 +66,10 @@ std::string_view tr(TextKey key) noexcept {
     case TextKey::menu_stub:
       return "Меню готово.\n"
              "\n"
-             "Здесь появятся: /rates — ставки, /calc — расчёт прибыли, /risk — оценка риска, "
-             "/journal — журнал сделок, /stats — статистика, /alerts — уведомления.\n"
-             "\n"
-             "Данные на этом этапе демонстрационные. Оценки доходности не являются гарантией.";
+             "Доступно: /scan — связки, /risk — риск, /journal — журнал сделок, "
+             "/alerts — правила, /blacklist — чёрный список.\n"
+             "/help — подробная справка. Расчёты носят информационный характер и не "
+             "гарантируют доход.";
 
     case TextKey::scan_header:
       return "Лучшие связки по текущему снимку рынка:";
