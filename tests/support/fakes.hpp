@@ -1,6 +1,8 @@
 #pragma once
 
+#include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -16,6 +18,7 @@
 #include "p2p/domain/ports.hpp"
 #include "p2p/domain/ports/blacklist_repository.hpp"
 #include "p2p/domain/ports/offer_repository.hpp"
+#include "p2p/domain/ports/trade_repository.hpp"
 
 namespace p2p::test {
 
@@ -235,6 +238,63 @@ class FakeBlacklistRepository final : public domain::IBlacklistRepository {
 
  private:
   std::vector<domain::BlacklistEntry> entries_;
+  std::int64_t next_id_{1};
+};
+
+// Хранит сделки в памяти: id по порядку, выборки — как в SQL-репозитории
+// (created_at DESC, id DESC), created_at по умолчанию — момент добавления.
+class FakeTradeRepository final : public domain::ITradeRepository {
+ public:
+  std::int64_t add(const domain::Trade& trade) override {
+    ++add_calls;
+    if (fail_add) throw std::runtime_error("database is down");
+
+    domain::Trade copy = trade;
+    copy.id = next_id_++;
+    if (copy.created_at == std::chrono::system_clock::time_point{}) {
+      copy.created_at = std::chrono::system_clock::now();
+    }
+    trades_.push_back(std::move(copy));
+    return trades_.back().id;
+  }
+
+  [[nodiscard]] std::vector<domain::Trade> list_by_user(std::int64_t user_id,
+                                                        std::size_t limit,
+                                                        std::size_t offset) override {
+    const auto all = list_by_user_since(user_id, std::chrono::system_clock::time_point{});
+    if (offset >= all.size()) return {};
+    const auto end = std::min(all.size(), offset + limit);
+    return std::vector<domain::Trade>(
+        all.begin() + static_cast<std::ptrdiff_t>(offset),
+        all.begin() + static_cast<std::ptrdiff_t>(end));
+  }
+
+  [[nodiscard]] std::size_t count_by_user(std::int64_t user_id) override {
+    std::size_t count = 0;
+    for (const auto& trade : trades_) {
+      if (trade.user_id == user_id) ++count;
+    }
+    return count;
+  }
+
+  [[nodiscard]] std::vector<domain::Trade> list_by_user_since(
+      std::int64_t user_id, std::chrono::system_clock::time_point since) override {
+    std::vector<domain::Trade> result;
+    for (const auto& trade : trades_) {
+      if (trade.user_id == user_id && trade.created_at >= since) result.push_back(trade);
+    }
+    std::sort(result.begin(), result.end(), [](const domain::Trade& lhs, const domain::Trade& rhs) {
+      if (lhs.created_at != rhs.created_at) return lhs.created_at > rhs.created_at;
+      return lhs.id > rhs.id;
+    });
+    return result;
+  }
+
+  std::vector<domain::Trade> trades_;
+  int add_calls{0};
+  bool fail_add{false};
+
+ private:
   std::int64_t next_id_{1};
 };
 

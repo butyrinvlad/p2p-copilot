@@ -4,6 +4,7 @@ add_executable(p2p_unit_tests
   integration/postgres_blacklist_test.cpp
   integration/postgres_offers_test.cpp
   integration/postgres_store_test.cpp
+  integration/postgres_trades_test.cpp
   support/db_cleanup.cpp
   unit/admin_blacklist_router_test.cpp
   unit/blacklist_router_test.cpp
@@ -11,6 +12,7 @@ add_executable(p2p_unit_tests
   unit/callbacks_test.cpp
   unit/config_test.cpp
   unit/consent_flow_test.cpp
+  unit/dynamic_money_test.cpp
   unit/logging_leak_test.cpp
   unit/migrator_test.cpp
   unit/mock_provider_test.cpp
@@ -25,6 +27,7 @@ add_executable(p2p_unit_tests
   unit/scan_router_test.cpp
   unit/scan_service_test.cpp
   unit/spread_router_test.cpp
+  unit/trade_test.cpp
   unit/volume_test.cpp)
 
 target_include_directories(p2p_unit_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")

@@ -45,12 +45,14 @@ endfunction()
 add_library(p2p_domain STATIC
   src/domain/consent.cpp
   src/domain/currency.cpp
+  src/domain/dynamic_money.cpp
   src/domain/money.cpp
   src/domain/offer.cpp
   src/domain/payment_method.cpp
   src/domain/percent.cpp
   src/domain/profit.cpp
   src/domain/risk.cpp
+  src/domain/trade.cpp
   src/domain/user.cpp
   src/domain/volume.cpp)
 target_include_directories(p2p_domain PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
@@ -101,7 +103,8 @@ add_library(p2p_storage STATIC
   src/adapters/storage/pg_pool.cpp
   src/adapters/storage/postgres_blacklist.cpp
   src/adapters/storage/postgres_offers.cpp
-  src/adapters/storage/postgres_store.cpp)
+  src/adapters/storage/postgres_store.cpp
+  src/adapters/storage/postgres_trades.cpp)
 target_link_libraries(p2p_storage PUBLIC p2p_infra
   PRIVATE p2p_warnings ${P2P_PQXX_TARGET})
 
