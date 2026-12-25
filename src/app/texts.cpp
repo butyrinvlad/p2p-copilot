@@ -245,6 +245,183 @@ std::string_view tr(TextKey key) noexcept {
              "/admin blacklist pending\n"
              "/admin blacklist approve <id>\n"
              "/admin blacklist reject <id>";
+
+    // /journal (этап 4b)
+    case TextKey::journal_usage:
+      return "Журнал сделок:\n"
+             "/journal add — добавить сделку\n"
+             "/journal list [today|week|month|all] — список\n"
+             "/journal stats [today|week|month|all] — статистика\n"
+             "/journal export — скачать CSV\n"
+             "Периоды считаются по UTC; по умолчанию — месяц.";
+
+    case TextKey::journal_add_started:
+      return "Новая сделка. Введите площадку (например, mock или mock→binance).";
+
+    case TextKey::journal_add_ask_platform:
+      return "Площадка? Код [a-z0-9_] до 32 символов или маршрут вида mock→binance.";
+
+    case TextKey::journal_add_ask_asset:
+      return "Актив? Например, USDT.";
+
+    case TextKey::journal_add_ask_fiat:
+      return "Фиат? Например, RUB.";
+
+    case TextKey::journal_add_ask_buy_price:
+      return "Цена покупки в {}? Например, 90.18.";
+
+    case TextKey::journal_add_ask_sell_price:
+      return "Цена продажи в {}? Например, 92.50.";
+
+    case TextKey::journal_add_ask_volume:
+      return "Объём в {}? Например, 100.";
+
+    case TextKey::journal_add_ask_fees:
+      return "Издержки в {}? Введите 0, если их нет.";
+
+    case TextKey::journal_add_ask_payment_method:
+      return "Способ оплаты? Код [a-z0-9_] (например, sber) или нажмите «Пропустить».";
+
+    case TextKey::journal_add_ask_notes:
+      return "Заметка? До 500 символов или нажмите «Пропустить».";
+
+    case TextKey::journal_add_confirm_prompt:
+      return "Проверьте сделку и подтвердите сохранение.";
+
+    case TextKey::journal_add_invalid_platform:
+      return "Некорректная площадка: код [a-z0-9_] до 32 символов или маршрут из двух "
+             "кодов через →. Повторите ввод.";
+
+    case TextKey::journal_add_invalid_asset:
+      return "Некорректный актив: буквы и цифры, 2–16 символов (например, USDT). Повторите ввод.";
+
+    case TextKey::journal_add_invalid_fiat:
+      return "Некорректный фиат: буквы и цифры, 2–16 символов (например, RUB). Повторите ввод.";
+
+    case TextKey::journal_add_invalid_price:
+      return "Некорректная цена: положительное число не более 8 знаков после запятой. "
+             "Повторите ввод.";
+
+    case TextKey::journal_add_invalid_volume:
+      return "Некорректный объём: положительное число не более 8 знаков после запятой. "
+             "Повторите ввод.";
+
+    case TextKey::journal_add_invalid_fees:
+      return "Некорректные издержки: неотрицательное число не более 8 знаков после запятой. "
+             "Повторите ввод.";
+
+    case TextKey::journal_add_invalid_payment_method:
+      return "Некорректный способ оплаты: [a-z0-9_] до 16 символов. Повторите ввод или нажмите "
+             "«Пропустить».";
+
+    case TextKey::journal_add_invalid_notes:
+      return "Заметка слишком длинная: до 500 символов. Повторите ввод или нажмите «Пропустить».";
+
+    case TextKey::journal_add_confirm_line:
+      return "{}";
+
+    case TextKey::journal_add_saved:
+      return "Сделка #{} сохранена.";
+
+    case TextKey::journal_add_failed:
+      return "Не удалось сохранить сделку. Попробуйте позже.";
+
+    case TextKey::journal_add_consent_required:
+      return "Чтобы вести журнал сделок, нужно согласие с условиями. Нажмите /start и подтвердите "
+             "согласие.";
+
+    case TextKey::journal_add_spread_stale:
+      return "Ставка не найдена или устарела — запустите /scan заново.";
+
+    case TextKey::journal_add_spread_not_a_pair:
+      return "Эти ставки не образуют связку «покупка → продажа» с общим активом и фиатом.";
+
+    case TextKey::journal_list_header:
+      return "Журнал сделок ({}):";
+
+    case TextKey::journal_list_empty:
+      return "Журнал пуст.";
+
+    case TextKey::journal_list_item:
+      return "#{} {} {} {}/{} {} ({}%)";
+
+    case TextKey::journal_list_page_info:
+      return "Страница {} из {}";
+
+    case TextKey::journal_stats_header:
+      return "Статистика журнала ({}):";
+
+    case TextKey::journal_stats_empty:
+      return "За выбранный период сделок нет.";
+
+    case TextKey::journal_stats_line:
+      return "Итог: {} {} · сделок: {} · средняя доходность: {}%";
+
+    case TextKey::journal_stats_top_worst:
+      return "Худшие 3 сделки:";
+
+    case TextKey::journal_stats_top_best:
+      return "Лучшие 3 сделки:";
+
+    case TextKey::journal_stats_by_platform:
+      return "По площадкам:";
+
+    case TextKey::journal_stats_by_method:
+      return "По способам оплаты:";
+
+    case TextKey::journal_export_empty:
+      return "Журнал пуст — экспортировать нечего.";
+
+    case TextKey::journal_export_caption:
+      return "Журнал сделок: {} записей.";
+
+    case TextKey::journal_export_warning:
+      return "Журнал большой (>10000 записей), файл может открываться в Excel медленно.";
+
+    case TextKey::journal_btn_period_today:
+      return "Сегодня";
+
+    case TextKey::journal_btn_period_week:
+      return "Неделя";
+
+    case TextKey::journal_btn_period_month:
+      return "Месяц";
+
+    case TextKey::journal_btn_period_all:
+      return "Всё";
+
+    case TextKey::journal_btn_prev:
+      return "← Пред";
+
+    case TextKey::journal_btn_next:
+      return "След →";
+
+    case TextKey::journal_btn_export:
+      return "Экспорт CSV";
+
+    case TextKey::journal_btn_stats:
+      return "Статистика";
+
+    case TextKey::journal_btn_add:
+      return "В журнал";
+
+    case TextKey::journal_btn_skip:
+      return "Пропустить";
+
+    case TextKey::journal_btn_keep:
+      return "Оставить";
+
+    case TextKey::journal_confirm_yes:
+      return "Сохранить";
+
+    case TextKey::journal_confirm_no:
+      return "Не сохранять";
+
+    case TextKey::journal_confirm_cancel:
+      return "Отмена";
+
+    case TextKey::journal_cancel_done:
+      return "Добавление сделки отменено.";
   }
 
   return "Ошибка локализации.";

@@ -13,6 +13,8 @@ add_executable(p2p_unit_tests
   unit/config_test.cpp
   unit/consent_flow_test.cpp
   unit/dynamic_money_test.cpp
+  unit/journal_fsm_test.cpp
+  unit/journal_period_test.cpp
   unit/logging_leak_test.cpp
   unit/migrator_test.cpp
   unit/mock_provider_test.cpp
@@ -27,6 +29,7 @@ add_executable(p2p_unit_tests
   unit/scan_router_test.cpp
   unit/scan_service_test.cpp
   unit/spread_router_test.cpp
+  unit/trade_service_test.cpp
   unit/trade_test.cpp
   unit/volume_test.cpp)
 

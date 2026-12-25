@@ -6,6 +6,8 @@
 #include <string>
 #include <string_view>
 
+#include "p2p/app/journal_period.hpp"
+
 namespace p2p::app {
 
 // Telegram ограничивает callback_data 64 байтами. Проверяем длину при сборке,
@@ -51,5 +53,46 @@ struct ScanCallback {
 // Сборка data для фильтра. Невалидный или выходящий за 64 байта код -> nullopt:
 // кнопка не создаётся, вызывающий логирует ошибку.
 [[nodiscard]] std::optional<std::string> make_payment_filter_callback(std::string_view code);
+
+// ---------- журнал сделок (этап 4b) ----------
+
+// journal:list:<period>:<page>, page 0-based, без ведущих нулей (кроме "0").
+struct JournalListCallback {
+  Period period{Period::month};
+  std::size_t page{0};
+};
+
+[[nodiscard]] std::optional<JournalListCallback> parse_journal_list_callback(
+    std::string_view data);
+[[nodiscard]] std::string make_journal_list_callback(Period period, std::size_t page);
+
+// journal:stats:<period>
+[[nodiscard]] std::optional<Period> parse_journal_stats_callback(std::string_view data);
+[[nodiscard]] std::string make_journal_stats_callback(Period period);
+
+// journal:export — экспортируется весь журнал, поэтому без периода.
+// На успехе возвращает Period::all (маркер формата).
+[[nodiscard]] std::optional<Period> parse_journal_export_callback(std::string_view data);
+[[nodiscard]] std::string make_journal_export_callback();
+
+// journal:add:<buy_offer_id>:<sell_offer_id>
+struct JournalAddCallback {
+  std::int64_t buy_id{0};
+  std::int64_t sell_id{0};
+};
+
+[[nodiscard]] std::optional<JournalAddCallback> parse_journal_add_callback(std::string_view data);
+[[nodiscard]] std::string make_journal_add_callback(std::int64_t buy_id, std::int64_t sell_id);
+
+// journal:confirm:yes|no|cancel
+enum class JournalConfirmAction { yes, no, cancel };
+[[nodiscard]] std::optional<JournalConfirmAction> parse_journal_confirm_callback(
+    std::string_view data);
+[[nodiscard]] std::string make_journal_confirm_callback(JournalConfirmAction action);
+
+// journal:skip / journal:keep — шаги payment_method и notes.
+enum class JournalStepAction { skip, keep };
+[[nodiscard]] std::optional<JournalStepAction> parse_journal_step_callback(std::string_view data);
+[[nodiscard]] std::string make_journal_step_callback(JournalStepAction action);
 
 }  // namespace p2p::app

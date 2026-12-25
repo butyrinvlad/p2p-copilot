@@ -10,11 +10,26 @@
 namespace {
 
 using p2p::app::is_valid_payment_code;
+using p2p::app::JournalConfirmAction;
+using p2p::app::JournalStepAction;
 using p2p::app::kMaxCallbackBytes;
+using p2p::app::make_journal_add_callback;
+using p2p::app::make_journal_confirm_callback;
+using p2p::app::make_journal_export_callback;
+using p2p::app::make_journal_list_callback;
+using p2p::app::make_journal_stats_callback;
+using p2p::app::make_journal_step_callback;
 using p2p::app::make_payment_filter_callback;
 using p2p::app::make_spread_callback;
+using p2p::app::parse_journal_add_callback;
+using p2p::app::parse_journal_confirm_callback;
+using p2p::app::parse_journal_export_callback;
+using p2p::app::parse_journal_list_callback;
+using p2p::app::parse_journal_stats_callback;
+using p2p::app::parse_journal_step_callback;
 using p2p::app::parse_scan_callback;
 using p2p::app::parse_spread_callback;
+using p2p::app::Period;
 using p2p::app::ScanCallback;
 
 TEST(SpreadCallback, ParsesValidPair) {
@@ -113,6 +128,125 @@ TEST(ScanCallback, RejectsBrokenPayload) {
 
   for (const std::string& data : payloads) {
     EXPECT_FALSE(parse_scan_callback(data).has_value()) << data;
+  }
+}
+
+TEST(JournalListCallback, ParsesValidAndRoundTrips) {
+  const auto first = parse_journal_list_callback("journal:list:month:0");
+  ASSERT_TRUE(first.has_value());
+  EXPECT_EQ(first->period, Period::month);
+  EXPECT_EQ(first->page, 0u);
+
+  EXPECT_EQ(make_journal_list_callback(Period::week, 12), "journal:list:week:12");
+  const auto round_trip = parse_journal_list_callback(make_journal_list_callback(Period::all, 7));
+  ASSERT_TRUE(round_trip.has_value());
+  EXPECT_EQ(round_trip->period, Period::all);
+  EXPECT_EQ(round_trip->page, 7u);
+
+  const auto max = parse_journal_list_callback(
+      "journal:list:today:" + std::to_string(std::numeric_limits<std::size_t>::max()));
+  ASSERT_TRUE(max.has_value());
+  EXPECT_EQ(max->page, std::numeric_limits<std::size_t>::max());
+}
+
+TEST(JournalListCallback, RejectsBrokenPayload) {
+  const std::vector<std::string> payloads = {
+      "", "journal:list:", "journal:list:month", "journal:list:month:",
+      "journal:list:bad:0", "journal:list:month:-1", "journal:list:month:+1",
+      "journal:list:month:abc", "journal:list:month: 1", "journal:list:month:01",
+      "journal:list:month:0:1", "journal:list:MONTH:0", "journal:list:month:0 ",
+      "journal:list:month:999999999999999999999999999999"};
+  for (const std::string& data : payloads) {
+    EXPECT_FALSE(parse_journal_list_callback(data).has_value()) << data;
+  }
+}
+
+TEST(JournalStatsCallback, ParsesAndRejectsBroken) {
+  const auto week = parse_journal_stats_callback("journal:stats:week");
+  ASSERT_TRUE(week.has_value());
+  EXPECT_EQ(*week, Period::week);
+  EXPECT_EQ(make_journal_stats_callback(Period::all), "journal:stats:all");
+
+  for (const std::string data : {"", "journal:stats:", "journal:stats:bad",
+                                 "journal:stats:week:0", "journal:stats:Week"}) {
+    EXPECT_FALSE(parse_journal_stats_callback(data).has_value()) << data;
+  }
+}
+
+TEST(JournalExportCallback, HasNoPeriod) {
+  const auto parsed = parse_journal_export_callback("journal:export");
+  ASSERT_TRUE(parsed.has_value());
+  EXPECT_EQ(*parsed, Period::all);
+  EXPECT_EQ(make_journal_export_callback(), "journal:export");
+
+  for (const std::string data : {"", "journal:export:", "journal:export:month",
+                                 "journal:export "}) {
+    EXPECT_FALSE(parse_journal_export_callback(data).has_value()) << data;
+  }
+}
+
+TEST(JournalAddCallback, ParsesAndMakesWithinLimit) {
+  const auto parsed = parse_journal_add_callback("journal:add:12:34");
+  ASSERT_TRUE(parsed.has_value());
+  EXPECT_EQ(parsed->buy_id, 12);
+  EXPECT_EQ(parsed->sell_id, 34);
+
+  const auto max = std::numeric_limits<std::int64_t>::max();
+  const auto data = make_journal_add_callback(max, max);
+  EXPECT_EQ(data.size(), 51u);
+  EXPECT_LE(data.size(), kMaxCallbackBytes);
+  const auto round_trip = parse_journal_add_callback(data);
+  ASSERT_TRUE(round_trip.has_value());
+  EXPECT_EQ(round_trip->buy_id, max);
+  EXPECT_EQ(round_trip->sell_id, max);
+}
+
+TEST(JournalAddCallback, RejectsBrokenPayloadAndNonPositiveIds) {
+  for (const std::string data : {"", "journal:add:", "journal:add:1", "journal:add:1:",
+                                 "journal:add::2", "journal:add:0:2", "journal:add:1:0",
+                                 "journal:add:-1:2", "journal:add:1:2:3", "journal:add:abc:1",
+                                 "journal:add:9223372036854775808:1"}) {
+    EXPECT_FALSE(parse_journal_add_callback(data).has_value()) << data;
+  }
+  EXPECT_THROW((void)make_journal_add_callback(0, 1), std::invalid_argument);
+  EXPECT_THROW((void)make_journal_add_callback(1, -1), std::invalid_argument);
+}
+
+TEST(JournalConfirmCallback, ParsesAndMakes) {
+  EXPECT_EQ(make_journal_confirm_callback(JournalConfirmAction::yes), "journal:confirm:yes");
+  EXPECT_EQ(make_journal_confirm_callback(JournalConfirmAction::no), "journal:confirm:no");
+  EXPECT_EQ(make_journal_confirm_callback(JournalConfirmAction::cancel), "journal:confirm:cancel");
+
+  const auto yes = parse_journal_confirm_callback("journal:confirm:yes");
+  ASSERT_TRUE(yes.has_value());
+  EXPECT_EQ(*yes, JournalConfirmAction::yes);
+  const auto no = parse_journal_confirm_callback("journal:confirm:no");
+  ASSERT_TRUE(no.has_value());
+  EXPECT_EQ(*no, JournalConfirmAction::no);
+  const auto cancel = parse_journal_confirm_callback("journal:confirm:cancel");
+  ASSERT_TRUE(cancel.has_value());
+  EXPECT_EQ(*cancel, JournalConfirmAction::cancel);
+
+  for (const std::string data : {"", "journal:confirm:", "journal:confirm:maybe",
+                                 "journal:confirm:YES", "journal:confirm:yes:no"}) {
+    EXPECT_FALSE(parse_journal_confirm_callback(data).has_value()) << data;
+  }
+}
+
+TEST(JournalStepCallback, ParsesAndMakesSkipKeep) {
+  EXPECT_EQ(make_journal_step_callback(JournalStepAction::skip), "journal:skip");
+  EXPECT_EQ(make_journal_step_callback(JournalStepAction::keep), "journal:keep");
+
+  const auto skip = parse_journal_step_callback("journal:skip");
+  ASSERT_TRUE(skip.has_value());
+  EXPECT_EQ(*skip, JournalStepAction::skip);
+  const auto keep = parse_journal_step_callback("journal:keep");
+  ASSERT_TRUE(keep.has_value());
+  EXPECT_EQ(*keep, JournalStepAction::keep);
+
+  for (const std::string data : {"", "journal:skip:x", "journal:keep ", "journal:SKIP",
+                                 "journal:skip:keep"}) {
+    EXPECT_FALSE(parse_journal_step_callback(data).has_value()) << data;
   }
 }
 

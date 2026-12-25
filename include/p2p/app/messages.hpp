@@ -15,10 +15,19 @@ struct InlineButton {
   std::string callback_data;
 };
 
+// Вложение к исходящему сообщению (CSV-экспорт журнала).
+// Адаптер Telegram превращает его в InputFile::Ptr и sendDocument.
+struct Attachment {
+  std::string filename;
+  std::string mime;
+  std::string data;
+};
+
 struct OutgoingMessage {
   std::int64_t chat_id{0};
   std::string text;
   std::vector<std::vector<InlineButton>> keyboard;
+  std::optional<Attachment> attachment{};
 };
 
 // Нормализованный апдейт: адаптер уже разобрал платформенные типы,

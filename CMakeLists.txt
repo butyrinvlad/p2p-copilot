@@ -74,9 +74,12 @@ add_library(p2p_app STATIC
   src/app/blacklist_service.cpp
   src/app/callbacks.cpp
   src/app/disclaimer.cpp
+  src/app/journal_fsm.cpp
+  src/app/journal_period.cpp
   src/app/risk_service.cpp
   src/app/scan_service.cpp
   src/app/texts.cpp
+  src/app/trade_service.cpp
   src/app/update_router.cpp)
 target_link_libraries(p2p_app PUBLIC p2p_domain PRIVATE p2p_warnings)
 
