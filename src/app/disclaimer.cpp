@@ -5,7 +5,7 @@
 namespace p2p::app {
 namespace {
 
-constexpr std::string_view kDisclaimerVersion = "2026-12-14.1";
+constexpr std::string_view kDisclaimerVersion = "2026-12-25.1";
 
 }  // namespace
 

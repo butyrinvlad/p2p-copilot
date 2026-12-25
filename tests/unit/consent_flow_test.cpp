@@ -169,6 +169,8 @@ TEST(ConsentFlow, TextChangeChangesHashDeterministically) {
   // Реестр и текст не должны расходиться: номер версии обязан быть внутри текста.
   const auto& document = p2p::app::current_disclaimer();
   EXPECT_NE(std::string{document.text}.find(std::string{document.version}), std::string::npos);
+  // В дисклеймере не должно быть ссылок на нереализованные команды.
+  EXPECT_EQ(std::string{document.text}.find("/settings"), std::string::npos);
 }
 
 TEST(ConsentFlow, BlockedUserIsDenied) {
